@@ -1,0 +1,182 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../config/app_colors.dart';
+import '../../data/models/order.dart';
+import '../../data/providers/order_provider.dart';
+import '../../utils/order_stages.dart';
+import '../../widgets/empty_state.dart';
+import '../../widgets/loading_state.dart';
+import '../../widgets/order_card.dart';
+import '../order/order_detail_screen.dart';
+
+class CustomerOrdersScreen extends StatefulWidget {
+  const CustomerOrdersScreen({super.key, this.showBack = false});
+
+  final bool showBack;
+
+  @override
+  State<CustomerOrdersScreen> createState() => _CustomerOrdersScreenState();
+}
+
+class _CustomerOrdersScreenState extends State<CustomerOrdersScreen> {
+  String? _selectedStatus;
+  bool _initialized = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _load();
+    });
+  }
+
+  void _load() {
+    final provider = context.read<CustomerOrderProvider>();
+    if (!_initialized) {
+      _initialized = true;
+      provider.fetchOrders(status: _selectedStatus);
+    } else {
+      provider.fetchOrders(status: _selectedStatus);
+    }
+  }
+
+  void _openOrder(Order order) {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => OrderDetailScreen(orderId: order.id)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = context.watch<CustomerOrderProvider>();
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        automaticallyImplyLeading: widget.showBack,
+        title: const Text(
+          'Pesanan Saya',
+          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 20),
+        ),
+        actions: [
+          IconButton(
+            onPressed: _load,
+            icon: const Icon(Icons.refresh_rounded),
+            tooltip: 'Muat ulang',
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          _buildFilters(),
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: () => provider.fetchOrders(status: _selectedStatus),
+              color: AppColors.primary,
+              child: _buildBody(provider),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFilters() {
+    final filters = <(String?, String)>[
+      (null, 'Semua'),
+      ...OrderStages.all.map((s) => (s, OrderStages.labelOf(s))),
+    ];
+
+    return Container(
+      color: AppColors.background,
+      padding: const EdgeInsets.only(top: 4, bottom: 8),
+      child: SizedBox(
+        height: 38,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          itemCount: filters.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (context, index) {
+            final filter = filters[index];
+            final selected = _selectedStatus == filter.$1;
+            return GestureDetector(
+              onTap: () {
+                setState(() => _selectedStatus = filter.$1);
+                _load();
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                decoration: BoxDecoration(
+                  color: selected ? AppColors.primary : Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: selected ? AppColors.primary : AppColors.border,
+                  ),
+                ),
+                child: Text(
+                  filter.$2,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: selected ? Colors.white : AppColors.textSecondary,
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody(CustomerOrderProvider provider) {
+    if (provider.loading && provider.orders.isEmpty) {
+      return const LoadingState(message: 'Memuat pesanan...');
+    }
+
+    if (provider.error != null && provider.orders.isEmpty) {
+      return EmptyState(
+        icon: Icons.cloud_off_rounded,
+        title: 'Gagal memuat pesanan',
+        subtitle: provider.error,
+        actionLabel: 'Coba Lagi',
+        onAction: _load,
+      );
+    }
+
+    if (provider.orders.isEmpty) {
+      return EmptyState(
+        icon: Icons.receipt_long_rounded,
+        title: 'Belum ada pesanan',
+        subtitle: _selectedStatus == null
+            ? 'Pesanan yang Anda buat akan tampil di sini.'
+            : 'Tidak ada pesanan dengan status ini.',
+        actionLabel: _selectedStatus != null ? 'Tampilkan Semua' : null,
+        onAction: _selectedStatus != null
+            ? () {
+                setState(() => _selectedStatus = null);
+                _load();
+              }
+            : null,
+      );
+    }
+
+    return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+      itemCount: provider.orders.length,
+      itemBuilder: (context, index) {
+        final order = provider.orders[index];
+        return OrderCard(
+          order: order,
+          index: index,
+          onTap: () => _openOrder(order),
+        );
+      },
+    );
+  }
+}
+
