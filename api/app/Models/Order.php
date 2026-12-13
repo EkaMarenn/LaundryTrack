@@ -40,6 +40,7 @@ class Order extends Model
         'estimated_completion_at',
         'total_price',
         'payment_method',
+        'payment_channel',
         'payment_status',
         'paid_at',
     ];

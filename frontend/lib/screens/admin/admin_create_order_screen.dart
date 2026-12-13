@@ -28,6 +28,7 @@ class AdminCreateOrderScreen extends StatefulWidget {
 class _AdminCreateOrderScreenState extends State<AdminCreateOrderScreen> {
   final _formKey = GlobalKey<FormState>();
   final _notesController = TextEditingController();
+  final _weightController = TextEditingController();
 
   Service? _selectedService;
   CustomerSummary? _selectedCustomer;
@@ -59,6 +60,7 @@ class _AdminCreateOrderScreenState extends State<AdminCreateOrderScreen> {
   @override
   void dispose() {
     _notesController.dispose();
+    _weightController.dispose();
     super.dispose();
   }
 
@@ -104,6 +106,15 @@ class _AdminCreateOrderScreenState extends State<AdminCreateOrderScreen> {
       showAppSnackBar(context, message: 'Silakan pilih jenis layanan terlebih dahulu.');
       return;
     }
+    if (_weightController.text.trim().isEmpty) {
+      showAppSnackBar(context, message: 'Berat cucian wajib diisi.');
+      return;
+    }
+    final weight = double.tryParse(_weightController.text.trim().replaceAll(',', '.'));
+    if (weight == null || weight <= 0) {
+      showAppSnackBar(context, message: 'Berat cucian tidak valid.');
+      return;
+    }
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
     setState(() => _submitting = true);
@@ -111,6 +122,7 @@ class _AdminCreateOrderScreenState extends State<AdminCreateOrderScreen> {
     final order = await context.read<AdminProvider>().createOrder(
           userId: _selectedCustomer!.id,
           serviceId: _selectedService!.id,
+          weightKg: weight,
           notes: _notesController.text.trim(),
           estimatedCompletionAt: _estimatedAt,
         );
@@ -161,6 +173,19 @@ class _AdminCreateOrderScreenState extends State<AdminCreateOrderScreen> {
                       _sectionTitle('2', 'Estimasi & Catatan'),
                       const SizedBox(height: 10),
                       _estimateCard(),
+                      const SizedBox(height: 12),
+                      AppTextField(
+                        controller: _weightController,
+                        label: 'Berat Cucian (kg)',
+                        hint: 'Contoh: 2.5',
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) return 'Berat wajib diisi.';
+                          final w = double.tryParse(v.trim().replaceAll(',', '.'));
+                          if (w == null || w <= 0) return 'Berat tidak valid.';
+                          return null;
+                        },
+                      ),
                       const SizedBox(height: 12),
                       AppTextField(
                         controller: _notesController,
@@ -424,6 +449,12 @@ class _AdminCreateOrderScreenState extends State<AdminCreateOrderScreen> {
     );
   }
 
+  double get _estimatedTotal {
+    final weight = double.tryParse(_weightController.text.trim().replaceAll(',', '.')) ?? 0;
+    final price = _selectedService?.pricePerKg ?? 0;
+    return weight * price;
+  }
+
   Widget _summaryCard() {
     return Container(
       padding: const EdgeInsets.all(18),
@@ -445,6 +476,7 @@ class _AdminCreateOrderScreenState extends State<AdminCreateOrderScreen> {
           const SizedBox(height: 12),
           _summaryRow('Pelanggan', _selectedCustomer?.name ?? 'Belum dipilih'),
           _summaryRow('Layanan', _selectedService?.name ?? 'Belum dipilih'),
+          _summaryRow('Berat', _weightController.text.isEmpty ? 'Belum diisi' : '${_weightController.text} kg'),
           _summaryRow('Estimasi selesai', AppFormatters.formatDateTime(_estimatedAt ?? _autoEstimate)),
           const SizedBox(height: 6),
           const Divider(color: Colors.white24, height: 1),
@@ -452,12 +484,15 @@ class _AdminCreateOrderScreenState extends State<AdminCreateOrderScreen> {
             children: [
               const Text('Total Estimasi', style: TextStyle(color: Colors.white70, fontSize: 13)),
               const Spacer(),
-              Text(
-                AppFormatters.formatCurrency(_selectedService?.pricePerKg ?? 0),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _weightController,
+                builder: (context, value, child) => Text(
+                  AppFormatters.formatCurrency(_estimatedTotal),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ],

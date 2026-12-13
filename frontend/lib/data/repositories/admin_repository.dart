@@ -14,11 +14,45 @@ class AdminRepository {
     final data = response.data['data'] as Map<String, dynamic>;
 
     final stats = Map<String, dynamic>.from(data['stats'] ?? {});
+    final chartRevenue = (data['chart_revenue'] as Map<String, dynamic>? ?? {});
+    final series = chartRevenue['series'] as List<dynamic>? ?? [];
+    final xTitle = chartRevenue['x_title'] as String? ?? '';
     final recentOrders = (data['recent_orders'] as List<dynamic>? ?? [])
         .map((e) => Order.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList();
 
-    return {'stats': stats, 'recent_orders': recentOrders};
+    return {'stats': stats, 'chart_revenue_series': series, 'chart_revenue_x_title': xTitle, 'recent_orders': recentOrders};
+  }
+
+  Future<List<Map<String, dynamic>>> fetchChartRevenue({
+    int? year,
+    int? month,
+    int? weekInMonth,
+  }) async {
+    final query = <String, dynamic>{};
+    if (year != null) query['year'] = year;
+    if (month != null) query['month'] = month;
+    if (weekInMonth != null) query['week_in_month'] = weekInMonth;
+
+    final response = await _client.guard(() => _client.dio.get(
+          '/admin/dashboard/chart-revenue',
+          queryParameters: query,
+        ));
+
+    final data = response.data['data'] as Map<String, dynamic>;
+    return (data['chart_revenue']?['series'] as List<dynamic>? ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+  }
+
+  Future<List<int>> exportYearlyRevenueCsv(int year) async {
+    final response = await _client.guard(() => _client.dio.get<List<int>>(
+          '/admin/dashboard/export-yearly',
+          queryParameters: {'year': year},
+          options: Options(responseType: ResponseType.bytes),
+        ));
+
+    return response.data ?? <int>[];
   }
 
   Future<OrderPage> fetchOrders({
@@ -87,12 +121,14 @@ class AdminRepository {
   Future<Order> createOrder({
     required int userId,
     required int serviceId,
+    required double weightKg,
     required String notes,
     DateTime? estimatedCompletionAt,
   }) async {
     final response = await _client.guard(() => _client.dio.post('/admin/orders', data: {
           'user_id': userId,
           'service_id': serviceId,
+          'weight_kg': weightKg,
           'notes': notes,
           if (estimatedCompletionAt != null)
             'estimated_completion_at': estimatedCompletionAt.toUtc().toIso8601String(),

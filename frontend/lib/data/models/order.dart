@@ -14,6 +14,7 @@ class Order {
     this.notes,
     this.totalPrice,
     this.paymentMethod,
+    this.paymentChannel,
     this.paymentStatus = 'unpaid',
     this.paidAt,
     this.estimatedCompletionAt,
@@ -34,6 +35,7 @@ class Order {
   final String? notes;
   final double? totalPrice;
   final String? paymentMethod;
+  final String? paymentChannel;
   final String paymentStatus;
   final DateTime? paidAt;
   final DateTime? estimatedCompletionAt;
@@ -55,11 +57,29 @@ class Order {
       case 'cash':
         return 'Cash';
       case 'transfer':
-        return 'Transfer';
+        final channel = paymentChannelLabel;
+        return channel != null ? 'Transfer $channel' : 'Transfer';
       default:
         return 'Belum dipilih';
     }
   }
+
+  String? get paymentChannelLabel {
+    switch (paymentChannel) {
+      case 'bca': return 'BCA';
+      case 'bni': return 'BNI';
+      case 'bri': return 'BRI';
+      case 'mandiri': return 'Mandiri';
+      case 'bsi': return 'BSI';
+      case 'gopay': return 'GoPay';
+      case 'ovo': return 'OVO';
+      case 'dana': return 'DANA';
+      case 'shopeepay': return 'ShopeePay';
+      default: return paymentChannel;
+    }
+  }
+
+  bool get isTransfer => paymentMethod == 'transfer';
 
   String get paymentStatusLabel => isPaid ? 'Sudah Dibayar' : 'Belum Dibayar';
 
@@ -76,6 +96,7 @@ class Order {
       notes: json['notes'] as String?,
       totalPrice: (json['total_price'] as num?)?.toDouble(),
       paymentMethod: json['payment_method'] as String?,
+      paymentChannel: json['payment_channel'] as String?,
       paymentStatus: json['payment_status'] as String? ?? 'unpaid',
       paidAt: _parseDate(json['paid_at']),
       estimatedCompletionAt: _parseDate(json['estimated_completion_at']),

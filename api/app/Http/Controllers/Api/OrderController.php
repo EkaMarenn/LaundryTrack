@@ -146,7 +146,11 @@ class OrderController extends Controller
     {
         $this->authorizeOwnership($request, $order);
 
-        $this->orderService->setPaymentMethod($order, $request->validated('payment_method'));
+        $this->orderService->setPaymentMethod(
+            $order,
+            $request->validated('payment_method'),
+            $request->validated('payment_channel')
+        );
 
         $order->refresh()->load(['service', 'details', 'statusHistories.changedBy']);
 

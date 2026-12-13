@@ -181,9 +181,9 @@ class OrderService
     }
 
     /**
-     * Customer chooses payment method (cash / transfer).
+     * Customer chooses payment method (cash / transfer) and optional channel.
      */
-    public function setPaymentMethod(Order $order, string $method): Order
+    public function setPaymentMethod(Order $order, string $method, ?string $channel = null): Order
     {
         if ($order->payment_status === 'paid') {
             throw new \Illuminate\Http\Exceptions\HttpResponseException(
@@ -194,7 +194,10 @@ class OrderService
             );
         }
 
-        $order->update(['payment_method' => $method]);
+        $order->update([
+            'payment_method' => $method,
+            'payment_channel' => $method === 'transfer' ? $channel : null,
+        ]);
 
         return $order;
     }

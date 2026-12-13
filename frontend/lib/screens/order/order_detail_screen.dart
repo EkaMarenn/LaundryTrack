@@ -422,13 +422,49 @@ class _TotalCard extends StatelessWidget {
   }
 }
 
-class _PaymentSection extends StatelessWidget {
+class _PaymentSection extends StatefulWidget {
   const _PaymentSection({required this.order});
 
   final Order order;
 
   @override
+  State<_PaymentSection> createState() => _PaymentSectionState();
+}
+
+class _PaymentSectionState extends State<_PaymentSection> {
+  String _selectedMethod = 'cash';
+  String? _selectedChannel;
+
+  static const List<(String code, String label, IconData icon)> _transferChannels = [
+    ('bca', 'BCA - Bank Central Asia', Icons.account_balance_rounded),
+    ('bni', 'BNI - Bank Negara Indonesia', Icons.account_balance_rounded),
+    ('bri', 'BRI - Bank Rakyat Indonesia', Icons.account_balance_rounded),
+    ('mandiri', 'Mandiri - Bank Mandiri', Icons.account_balance_rounded),
+    ('bsi', 'BSI - Bank Syariah Indonesia', Icons.account_balance_rounded),
+    ('gopay', 'GoPay', Icons.account_balance_wallet_rounded),
+    ('ovo', 'OVO', Icons.account_balance_wallet_rounded),
+    ('dana', 'DANA', Icons.account_balance_wallet_rounded),
+    ('shopeepay', 'ShopeePay', Icons.account_balance_wallet_rounded),
+  ];
+
+  Future<void> _setMethod(BuildContext context, String method, {String? channel}) async {
+    final ok = await context.read<CustomerOrderProvider>().setPaymentMethod(
+          widget.order.id,
+          method,
+          channel: channel,
+        );
+    if (!context.mounted) return;
+    showAppSnackBar(
+      context,
+      message: ok
+          ? 'Metode pembayaran berhasil disimpan.'
+          : context.read<CustomerOrderProvider>().error ?? 'Gagal menyimpan metode pembayaran.',
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final order = widget.order;
     final isPaid = order.isPaid;
     return Container(
       padding: const EdgeInsets.all(16),
@@ -471,37 +507,130 @@ class _PaymentSection extends StatelessWidget {
           const SizedBox(height: 8),
           if (!isPaid && order.paymentMethod == null && order.isReadyForPickup) ...[
             const Text(
-              'Pilih metode pembayaran setelah pesanan siap diambil:',
+              'Pilih metode pembayaran:',
               style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
             ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _setMethod(context, 'cash'),
-                    icon: const Icon(Icons.payments_rounded, size: 18),
-                    label: const Text('Cash'),
-                  ),
+            const SizedBox(height: 8),
+            _paymentOptionTile(
+              title: 'Bayar Tunai (Cash)',
+              subtitle: 'Bayar langsung di kasir saat pengambilan.',
+              icon: Icons.payments_rounded,
+              selected: _selectedMethod == 'cash',
+              onTap: () => setState(() {
+                _selectedMethod = 'cash';
+                _selectedChannel = null;
+              }),
+            ),
+            const SizedBox(height: 8),
+            _paymentOptionTile(
+              title: 'Transfer Bank / E-Wallet',
+              subtitle: 'Pilih bank atau e-wallet favoritmu (gratis).',
+              icon: Icons.account_balance_wallet_rounded,
+              selected: _selectedMethod == 'transfer',
+              onTap: () => setState(() => _selectedMethod = 'transfer'),
+            ),
+            if (_selectedMethod == 'transfer') ...[
+              const SizedBox(height: 8),
+              Container(
+                decoration: BoxDecoration(
+                  border: Border.all(color: AppColors.border),
+                  borderRadius: BorderRadius.circular(12),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _setMethod(context, 'transfer'),
-                    icon: const Icon(Icons.account_balance_rounded, size: 18),
-                    label: const Text('Transfer'),
-                  ),
+                child: Column(
+                  children: [
+                    for (var i = 0; i < _transferChannels.length; i++) ...[
+                      _channelTile(_transferChannels[i]),
+                      if (i < _transferChannels.length - 1)
+                        const Divider(height: 1, indent: 52),
+                    ],
+                  ],
                 ),
-              ],
+              ),
+            ],
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: _selectedMethod == 'transfer' && _selectedChannel == null
+                    ? null
+                    : () => _setMethod(
+                          context,
+                          _selectedMethod,
+                          channel: _selectedMethod == 'transfer' ? _selectedChannel : null,
+                        ),
+                child: const Text('Konfirmasi Metode Pembayaran'),
+              ),
             ),
           ] else if (!isPaid && order.paymentMethod != null) ...[
             const Text(
               'Metode pembayaran sudah dipilih. Admin akan mengonfirmasi setelah uang diterima.',
               style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
             ),
+            if (order.isTransfer && order.paymentChannelLabel != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Saluran: ${order.paymentChannelLabel} (gratis)',
+                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              ),
+            ],
           ],
         ],
       ),
+    );
+  }
+
+  Widget _paymentOptionTile({
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return ListTile(
+      leading: CircleAvatar(
+        backgroundColor: selected ? AppColors.primary : AppColors.surfaceVariant,
+        child: Icon(icon, size: 20, color: selected ? Colors.white : AppColors.textMuted),
+      ),
+      title: Text(
+        title,
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+          color: selected ? AppColors.primary : AppColors.textPrimary,
+        ),
+      ),
+      subtitle: Text(subtitle, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+      trailing: selected ? const Icon(Icons.check_circle_rounded, color: AppColors.primary) : null,
+      selected: selected,
+      onTap: onTap,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
+      tileColor: selected ? AppColors.primary.withValues(alpha: 0.06) : null,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+    );
+  }
+
+  Widget _channelTile((String code, String label, IconData icon) channel) {
+    final (code, label, icon) = channel;
+    final isSelected = _selectedChannel == code;
+    return ListTile(
+      leading: CircleAvatar(
+        backgroundColor: isSelected ? AppColors.primary : Colors.white,
+        child: Icon(icon, size: 18, color: isSelected ? Colors.white : AppColors.textMuted),
+      ),
+      title: Text(
+        label,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+          color: isSelected ? AppColors.primary : AppColors.textPrimary,
+        ),
+      ),
+      trailing: isSelected ? const Icon(Icons.check_circle_rounded, color: AppColors.primary) : null,
+      onTap: () => setState(() => _selectedChannel = code),
+      dense: true,
+      visualDensity: VisualDensity.compact,
+      shape: const RoundedRectangleBorder(),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 52, vertical: 6),
     );
   }
 
@@ -524,17 +653,6 @@ class _PaymentSection extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-
-  Future<void> _setMethod(BuildContext context, String method) async {
-    final ok = await context.read<CustomerOrderProvider>().setPaymentMethod(order.id, method);
-    if (!context.mounted) return;
-    showAppSnackBar(
-      context,
-      message: ok
-          ? 'Metode pembayaran berhasil disimpan.'
-          : context.read<CustomerOrderProvider>().error ?? 'Gagal menyimpan metode pembayaran.',
     );
   }
 }

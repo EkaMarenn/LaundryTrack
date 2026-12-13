@@ -1,13 +1,18 @@
+import 'dart:convert';
+
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../config/app_colors.dart';
 import '../../data/providers/admin_provider.dart';
 import '../../data/providers/auth_provider.dart';
+import '../../utils/csv_download.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/order_card.dart';
+import '../../widgets/snackbar.dart';
 import '../../widgets/stat_card.dart';
 import 'admin_order_detail_screen.dart';
 
@@ -19,7 +24,92 @@ class AdminDashboardScreen extends StatefulWidget {
 }
 
 class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
+  bool _exporting = false;
+  int _exportYear = 0;
+  bool _chartLoading = false;
+  int _filterYear = DateTime.now().year;
+  int _filterMonth = DateTime.now().month;
+  int? _weekInMonth;
+
   Future<void> _load() => context.read<AdminProvider>().fetchDashboard();
+
+  Future<void> _refresh() async {
+    await _load();
+    if (!mounted) return;
+    showAppSnackBar(context, message: 'Data berhasil direfresh.');
+  }
+
+  Future<void> _exportYearly() async {
+    setState(() => _exporting = true);
+    try {
+      final bytes = await context.read<AdminProvider>().exportYearlyRevenueCsv(_exportYear);
+      if (!mounted) return;
+      final content = utf8.decode(bytes);
+      final filename = _exportYear == 0 ? 'pendapatan-tahunan-semua-tahun.csv' : 'pendapatan-tahunan-$_exportYear.csv';
+      await downloadCsv(filename, content);
+      if (!mounted) return;
+      final label = _exportYear == 0 ? 'semua tahun' : '$_exportYear';
+      showAppSnackBar(context, message: 'Laporan pendapatan $label berhasil diekspor.');
+    } catch (_) {
+      if (!mounted) return;
+      showAppSnackBar(context,
+          message: context.read<AdminProvider>().error ?? 'Gagal mengekspor laporan.');
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  Widget _compactExportButton() {
+    return PopupMenuButton<int>(
+      tooltip: 'Ekspor Pendapatan Tahunan',
+      enabled: !_exporting,
+      onSelected: (v) {
+        setState(() => _exportYear = v);
+        _exportYearly();
+      },
+      itemBuilder: (_) => [
+        const PopupMenuItem<int>(value: 0, child: Text('Semua Tahun')),
+        ...[2026, 2025, 2024].map((y) => PopupMenuItem<int>(value: y, child: Text('$y'))),
+      ],
+      child: Container(
+        height: 32,
+        width: 32,
+        decoration: BoxDecoration(
+          color: _exporting ? AppColors.primary : Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: _exporting ? AppColors.primary : AppColors.border),
+        ),
+        child: _exporting
+            ? const Padding(
+                padding: EdgeInsets.all(8),
+                child: SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                ),
+              )
+            : const Icon(Icons.download_rounded, size: 16, color: AppColors.textSecondary),
+      ),
+    );
+  }
+
+  Future<void> _applyChartFilter() async {
+    setState(() => _chartLoading = true);
+    try {
+      final data = await context.read<AdminProvider>().fetchChartRevenue(
+            year: _filterYear == 0 ? null : _filterYear,
+            month: _filterMonth == 0 ? null : _filterMonth,
+            weekInMonth: _weekInMonth,
+          );
+      if (!mounted) return;
+      context.read<AdminProvider>().setChartRevenue(data, '');
+    } catch (_) {
+      if (!mounted) return;
+      showAppSnackBar(context, message: 'Gagal memuat grafik pendapatan.');
+    } finally {
+      if (mounted) setState(() => _chartLoading = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -31,7 +121,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       appBar: AppBar(
         title: const Text('Dashboard Admin'),
         actions: [
-          IconButton(onPressed: _load, icon: const Icon(Icons.refresh_rounded)),
+          IconButton(
+            onPressed: _refresh,
+            icon: const Icon(Icons.refresh_rounded),
+            tooltip: 'Segarkan',
+          ),
           PopupMenuButton<String>(
             onSelected: (v) async {
               if (v == 'logout') {
@@ -49,7 +143,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       ),
       body: RefreshIndicator(
         color: AppColors.primary,
-        onRefresh: _load,
+        onRefresh: _refresh,
         child: _buildBody(admin, user?.name ?? 'Admin'),
       ),
     );
@@ -69,7 +163,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       );
     }
 
-    final revenue = admin.statDouble('revenue');
+    final revenueWeek = admin.statDouble('revenue_week');
+    final weekStart = admin.stats['revenue_week_start'] as String? ?? '';
+    final weekEnd = admin.stats['revenue_week_end'] as String? ?? '';
+    final weekPeriod = '$weekStart – $weekEnd';
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -100,13 +197,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     const Text('Kelola pesanan dan pantau operasional laundry.',
                         style: TextStyle(color: Colors.white70, fontSize: 13)),
                     const SizedBox(height: 14),
-                    Text(AppFormatters.formatCurrency(revenue),
+                    Text(AppFormatters.formatCurrency(revenueWeek),
                         style: const TextStyle(
                             color: Colors.white,
                             fontSize: 24,
                             fontWeight: FontWeight.w800)),
-                    const Text('Total pendapatan (selesai)',
+                    const Text('Pendapatan Minggu Ini',
                         style: TextStyle(color: Colors.white70, fontSize: 12)),
+                    if (weekPeriod.trim().isNotEmpty && weekStart.isNotEmpty)
+                      Text(
+                        'Periode: $weekStart s.d. $weekEnd',
+                        style: const TextStyle(color: Colors.white60, fontSize: 11),
+                      ),
                   ],
                 ),
               ),
@@ -123,6 +225,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         ),
         const SizedBox(height: 18),
         _grid(admin),
+        const SizedBox(height: 22),
+        _chartRevenueCard(admin),
         const SizedBox(height: 22),
         Row(
           children: [
@@ -155,6 +259,296 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             ),
           ),
       ],
+    );
+  }
+
+  Widget _chartRevenueCard(AdminProvider admin) {
+    final data = admin.chartRevenueSeries;
+    final maxY = data.fold<double>(0, (m, e) {
+      final v = (e['revenue'] as num?)?.toDouble() ?? 0;
+      return v > m ? v : m;
+    });
+    final top = maxY <= 0 ? 100000.0 : (maxY * 1.2);
+
+    final years = List<int>.generate(6, (i) => DateTime.now().year - i);
+    final monthLabels = {
+      1: 'Januari', 2: 'Februari', 3: 'Maret', 4: 'April', 5: 'Mei', 6: 'Juni',
+      7: 'Juli', 8: 'Agustus', 9: 'September', 10: 'Oktober', 11: 'November', 12: 'Desember',
+    };
+    String xTitle;
+    if (_filterMonth != 0 && _weekInMonth != null) {
+      xTitle = 'Mg $_weekInMonth - ${monthLabels[_filterMonth]} $_filterYear';
+    } else if (_filterMonth != 0 && _filterYear != 0) {
+      xTitle = '${monthLabels[_filterMonth]} $_filterYear';
+    } else if (_filterMonth != 0) {
+      xTitle = '${monthLabels[_filterMonth]} (Semua Tahun)';
+    } else if (_filterYear != 0) {
+      xTitle = '$_filterYear';
+    } else {
+      xTitle = 'Januari 2024 - ${monthLabels[DateTime.now().month]} ${DateTime.now().year}';
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Header judul + tombol ekspor di sudut kanan.
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('Grafik Pendapatan',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 2),
+                    Text(
+                      xTitle,
+                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              _compactExportButton(),
+            ],
+          ),
+          const SizedBox(height: 12),
+          // Filter grafik.
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SizedBox(
+                width: 110,
+                child: DropdownButtonFormField<int>(
+                  key: ValueKey('filter-year-$_filterYear'),
+                  initialValue: _filterYear,
+                  isExpanded: true,
+                  style: const TextStyle(fontSize: 12, color: AppColors.textPrimary),
+                  decoration: const InputDecoration(
+                    labelText: 'Tahun',
+                    labelStyle: TextStyle(fontSize: 12),
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                  ),
+                  items: [
+                    const DropdownMenuItem(value: 0, child: Text('Semua', overflow: TextOverflow.ellipsis)),
+                    ...years.map((y) => DropdownMenuItem(value: y, child: Text('$y'))),
+                  ],
+                  onChanged: _chartLoading || _exporting
+                      ? null
+                      : (v) {
+                          setState(() {
+                            _filterYear = v ?? 0;
+                            _weekInMonth = null;
+                          });
+                          _applyChartFilter();
+                        },
+                ),
+              ),
+              SizedBox(
+                width: 120,
+                child: DropdownButtonFormField<int>(
+                  key: ValueKey('filter-month-$_filterMonth'),
+                  initialValue: _filterMonth,
+                  isExpanded: true,
+                  style: const TextStyle(fontSize: 12, color: AppColors.textPrimary),
+                  decoration: const InputDecoration(
+                    labelText: 'Bulan',
+                    labelStyle: TextStyle(fontSize: 12),
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                  ),
+                  items: [
+                    const DropdownMenuItem(value: 0, child: Text('Semua', overflow: TextOverflow.ellipsis)),
+                    ...List.generate(12, (i) => i + 1)
+                        .map((m) => DropdownMenuItem(value: m, child: Text(monthLabels[m]!, overflow: TextOverflow.ellipsis))),
+                  ],
+                  onChanged: _chartLoading || _exporting
+                      ? null
+                      : (v) {
+                          setState(() {
+                            _filterMonth = v ?? 0;
+                            _weekInMonth = null;
+                          });
+                          _applyChartFilter();
+                        },
+                ),
+              ),
+              if (_filterMonth != 0 && _filterYear != 0)
+                SizedBox(
+                  width: 120,
+                  child: DropdownButtonFormField<int?>(
+                    key: ValueKey('week-in-month-$_weekInMonth'),
+                    initialValue: _weekInMonth,
+                    isExpanded: true,
+                    style: const TextStyle(fontSize: 12, color: AppColors.textPrimary),
+                    decoration: const InputDecoration(
+                      labelText: 'Minggu ke',
+                      labelStyle: TextStyle(fontSize: 12),
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                    ),
+                    items: const [
+                      DropdownMenuItem<int?>(value: null, child: Text('Semua', overflow: TextOverflow.ellipsis)),
+                      DropdownMenuItem<int?>(value: 1, child: Text('Mg 1')),
+                      DropdownMenuItem<int?>(value: 2, child: Text('Mg 2')),
+                      DropdownMenuItem<int?>(value: 3, child: Text('Mg 3')),
+                      DropdownMenuItem<int?>(value: 4, child: Text('Mg 4')),
+                    ],
+                    onChanged: _chartLoading || _exporting
+                        ? null
+                        : (v) {
+                            setState(() => _weekInMonth = v);
+                            _applyChartFilter();
+                          },
+                  ),
+                ),
+              if (_chartLoading)
+                const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+            ],
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            height: 340,
+            child: data.isEmpty
+                ? const Center(child: Text('Belum ada data pendapatan.', style: TextStyle(color: AppColors.textMuted)))
+                : Padding(
+                    padding: const EdgeInsets.only(left: 8, right: 8, top: 10, bottom: 8),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final pointWidth = 56.0;
+                        final minWidth = constraints.maxWidth;
+                        final chartWidth = (data.length * pointWidth).clamp(minWidth, 5000.0);
+                        return SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: SizedBox(
+                            width: chartWidth,
+                            child: LineChart(
+                              LineChartData(
+                                minY: 0,
+                                maxY: top * 1.35,
+                                clipData: FlClipData.none(),
+                                gridData: FlGridData(
+                                  show: true,
+                                  drawVerticalLine: false,
+                                  horizontalInterval: top / 4,
+                                  getDrawingHorizontalLine: (v) => FlLine(
+                                    color: AppColors.border.withValues(alpha: 0.6),
+                                    strokeWidth: 1,
+                                  ),
+                                ),
+                                borderData: FlBorderData(show: false),
+                                lineTouchData: LineTouchData(
+                                  handleBuiltInTouches: true,
+                                  touchTooltipData: LineTouchTooltipData(
+                                    getTooltipColor: (_) => Colors.white,
+                                    tooltipRoundedRadius: 8,
+                                    tooltipPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                    fitInsideVertically: true,
+                                    fitInsideHorizontally: true,
+                                    getTooltipItems: (spots) => spots.map((spot) {
+                                      final i = spot.x.toInt();
+                                      if (i < 0 || i >= data.length) return null;
+                                      final item = data[i];
+                                      final title = (item['title'] ?? item['label'] ?? '').toString();
+                                      final rev = (item['revenue'] as num?)?.toDouble() ?? 0;
+                                      return LineTooltipItem(
+                                        '$title\n${AppFormatters.formatCurrency(rev)}',
+                                        const TextStyle(color: AppColors.textPrimary, fontSize: 12, fontWeight: FontWeight.w600),
+                                      );
+                                    }).toList(),
+                                  ),
+                                ),
+                                titlesData: FlTitlesData(
+                                  topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                                  rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                                  leftTitles: AxisTitles(
+                                    axisNameWidget: const Text(
+                                      'Pendapatan (Rp.)',
+                                      style: TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w600),
+                                    ),
+                                    axisNameSize: 26,
+                                    sideTitles: SideTitles(
+                                      showTitles: true,
+                                      reservedSize: 62,
+                                      getTitlesWidget: (value, meta) {
+                                        if (value == 0) return const SizedBox.shrink();
+                                        final label = value >= 1000000
+                                            ? '${(value / 1000000).toStringAsFixed(1)}jt'
+                                            : '${(value / 1000).toStringAsFixed(0)}rb';
+                                        return Text(label, style: const TextStyle(fontSize: 10, color: AppColors.textMuted));
+                                      },
+                                    ),
+                                  ),
+                                  bottomTitles: AxisTitles(
+                                    axisNameWidget: Text(
+                                      xTitle,
+                                      style: const TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w600),
+                                    ),
+                                    axisNameSize: 26,
+                                    sideTitles: SideTitles(
+                                      showTitles: true,
+                                      reservedSize: 30,
+                                      interval: 1,
+                                      getTitlesWidget: (value, meta) {
+                                        final i = value.toInt();
+                                        if (i < 0 || i >= data.length) return const SizedBox.shrink();
+                                        return Padding(
+                                          padding: const EdgeInsets.only(top: 8),
+                                          child: Text(
+                                            (data[i]['label'] ?? '').toString(),
+                                            style: const TextStyle(fontSize: 9, color: AppColors.textMuted),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ),
+                                lineBarsData: [
+                                  LineChartBarData(
+                                    spots: [
+                                      for (var i = 0; i < data.length; i++)
+                                        FlSpot(i.toDouble(), (data[i]['revenue'] as num?)?.toDouble() ?? 0),
+                                    ],
+                                    isCurved: false,
+                                    color: AppColors.primary,
+                                    barWidth: 3,
+                                    dotData: FlDotData(
+                                      show: true,
+                                      getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
+                                        radius: 5,
+                                        color: Colors.white,
+                                        strokeWidth: 3,
+                                        strokeColor: AppColors.primary,
+                                      ),
+                                    ),
+                                    belowBarData: BarAreaData(
+                                      show: true,
+                                      color: AppColors.primary.withValues(alpha: 0.08),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+          ),
+        ],
+      ),
     );
   }
 

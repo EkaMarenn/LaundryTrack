@@ -8,7 +8,10 @@ use App\Models\Order;
 use App\Models\Service;
 use App\Models\User;
 use App\Traits\ApiResponse;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AdminDashboardController extends Controller
 {
@@ -28,10 +31,23 @@ class AdminDashboardController extends Controller
             ->limit(10)
             ->get();
 
-        $revenue = (float) Order::where('payment_status', 'paid')->sum('total_price');
+        $revenueToday = (float) Order::where('payment_status', 'paid')
+            ->whereDate('paid_at', today())
+            ->sum('total_price');
+
+        $weekStart = now()->startOfWeek(Carbon::MONDAY);
+        $weekEnd = now()->endOfWeek(Carbon::SUNDAY);
+        $revenueWeek = (float) Order::where('payment_status', 'paid')
+            ->whereNotNull('paid_at')
+            ->whereDate('paid_at', '>=', $weekStart->toDateString())
+            ->whereDate('paid_at', '<=', $weekEnd->toDateString())
+            ->sum('total_price');
+
         $unpaidRevenue = (float) Order::where('payment_status', 'unpaid')
             ->whereNotNull('total_price')
             ->sum('total_price');
+
+        $chartRevenue = $this->chartRevenueSeries((int) now()->year, (int) now()->month, null);
 
         return $this->success([
             'stats' => [
@@ -45,11 +61,242 @@ class AdminDashboardController extends Controller
                 'in_progress' => (int) (($counts['washing'] ?? 0) + ($counts['drying'] ?? 0) + ($counts['ironing'] ?? 0)),
                 'total_customers' => User::where('role', 'customer')->count(),
                 'total_services' => Service::count(),
-                'revenue' => $revenue,
+                'revenue_today' => $revenueToday,
+                'revenue_week' => $revenueWeek,
+                'revenue_week_start' => $weekStart->toDateString(),
+                'revenue_week_end' => $weekEnd->toDateString(),
+                'revenue' => $revenueToday,
                 'unpaid_revenue' => $unpaidRevenue,
                 'orders_today' => Order::whereDate('created_at', today())->count(),
             ],
+            'chart_revenue' => $chartRevenue,
             'recent_orders' => $recent->map(fn (Order $order) => new OrderResource($order)),
+        ]);
+    }
+
+    /**
+     * Chart revenue series (drill-down: year → month → week → day).
+     *
+     * @return array{series: array<int, array{label:string,revenue:float}>, x_title:string}
+     */
+    private function chartRevenueSeries(?int $year, ?int $month, ?int $weekInMonth): array
+    {
+        $monthNames = [1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember'];
+        $monthShort = [1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr',
+            5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agu',
+            9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des'];
+
+        if ($month !== null) {
+            // Case: specific month, all years.
+            if ($year === null) {
+                $start = Carbon::create(2024, 1, 1)->startOfMonth();
+                $end = now()->endOfMonth();
+                $rows = Order::where('payment_status', 'paid')
+                    ->whereNotNull('paid_at')
+                    ->whereMonth('paid_at', $month)
+                    ->whereDate('paid_at', '>=', $start->copy()->startOfDay()->toDateString())
+                    ->whereDate('paid_at', '<=', $end->copy()->endOfDay()->toDateString())
+                    ->selectRaw('YEAR(paid_at) as y, SUM(total_price) as rev')
+                    ->groupByRaw('YEAR(paid_at)')
+                    ->get()
+                    ->keyBy(fn ($r) => (string) $r->y);
+
+                $series = [];
+                $cursor = $start->copy();
+                while ($cursor->lte($end)) {
+                    $y = $cursor->year;
+                    $series[] = [
+                        'label' => $monthShort[$month] . ' ' . $y,
+                        'title' => $monthNames[$month] . ' ' . $y,
+                        'revenue' => (float) ($rows->get((string) $y)->rev ?? 0),
+                    ];
+                    $cursor = $cursor->copy()->addYear();
+                }
+
+                return ['series' => $series, 'x_title' => $monthNames[$month] . ' (Semua Tahun)'];
+            }
+
+            $monthStart = Carbon::create($year, $month, 1)->startOfMonth();
+            $monthEnd = $monthStart->copy()->endOfMonth();
+            $monthName = $monthNames[$month] . ' ' . $year;
+
+            if ($weekInMonth !== null) {
+                // Daily revenue for the selected week of the month.
+                $weekStart = $monthStart->copy()->addDays(max(0, $weekInMonth - 1) * 7);
+                $weekEnd = $weekInMonth >= 4 ? $monthEnd : $weekStart->copy()->addDays(6);
+
+                $series = [];
+                $cursor = $weekStart->copy();
+                while ($cursor->lte($weekEnd)) {
+                    $series[] = [
+                        'label' => $cursor->format('d/M'),
+                        'title' => $cursor->day . ' ' . $monthNames[$cursor->month] . ' ' . $cursor->year,
+                        'revenue' => $this->paidSum($cursor->copy()->startOfDay(), $cursor->copy()->endOfDay()),
+                    ];
+                    $cursor = $cursor->copy()->addDay();
+                }
+
+                return [
+                    'series' => $series,
+                    'x_title' => 'Minggu ke-' . $weekInMonth . ' (' . $monthName . ')',
+                ];
+            }
+
+            // 4 weekly buckets: Mg 1 (1-7), Mg 2 (8-14), Mg 3 (15-21), Mg 4 (22-end).
+            $bucketRanges = [
+                [1, 7],
+                [8, 14],
+                [15, 21],
+                [22, $monthEnd->day],
+            ];
+            $series = [];
+            foreach ($bucketRanges as $idx => [$fromDay, $toDay]) {
+                $bucketStart = Carbon::create($year, $month, $fromDay)->startOfDay();
+                $bucketEnd = Carbon::create($year, $month, $toDay)->endOfDay();
+                $series[] = [
+                    'label' => 'Mg ' . ($idx + 1),
+                    'title' => 'Mg ' . ($idx + 1) . ' - ' . $monthName,
+                    'revenue' => $this->paidSum($bucketStart, $bucketEnd),
+                ];
+            }
+
+            return ['series' => $series, 'x_title' => $monthName];
+        }
+
+        // Monthly mode.
+        if ($year !== null) {
+            $start = Carbon::create($year, 1, 1)->startOfMonth();
+            $end = $year === (int) now()->year ? now()->endOfMonth() : Carbon::create($year, 12, 31)->endOfMonth();
+            $xTitle = (string) $year;
+        } else {
+            $start = Carbon::create(2024, 1, 1)->startOfMonth();
+            $end = now()->endOfMonth();
+            $xTitle = 'Januari 2024 - ' . $monthNames[(int) now()->month] . ' ' . now()->year;
+        }
+
+        $rows = Order::where('payment_status', 'paid')
+            ->whereNotNull('paid_at')
+            ->whereDate('paid_at', '>=', $start->copy()->startOfDay()->toDateString())
+            ->whereDate('paid_at', '<=', $end->copy()->endOfDay()->toDateString())
+            ->selectRaw('YEAR(paid_at) as y, MONTH(paid_at) as m, SUM(total_price) as rev')
+            ->groupByRaw('YEAR(paid_at), MONTH(paid_at)')
+            ->get()
+            ->keyBy(fn ($r) => (string) ($r->y . '-' . $r->m));
+
+        $series = [];
+        $cursor = $start->copy();
+        while ($cursor->lte($end)) {
+            $key = $cursor->year . '-' . $cursor->month;
+            $series[] = [
+                'label' => $monthShort[$cursor->month] . ' ' . $cursor->format('y'),
+                'title' => $monthNames[$cursor->month] . ' ' . $cursor->year,
+                'revenue' => (float) ($rows->get($key)->rev ?? 0),
+            ];
+            $cursor = $cursor->copy()->addMonth();
+        }
+
+        return ['series' => $series, 'x_title' => $xTitle];
+    }
+
+    private function paidSum(Carbon $from, Carbon $to): float
+    {
+        return (float) Order::where('payment_status', 'paid')
+            ->whereNotNull('paid_at')
+            ->whereDate('paid_at', '>=', $from->copy()->startOfDay()->toDateString())
+            ->whereDate('paid_at', '<=', $to->copy()->endOfDay()->toDateString())
+            ->sum('total_price');
+    }
+
+    /**
+     * Chart revenue endpoint (drill-down: year → month → week → day).
+     */
+    public function chartRevenue(Request $request): JsonResponse
+    {
+        $year = $request->query('year') !== null ? (int) $request->query('year') : null;
+        $month = $request->query('month') !== null ? (int) $request->query('month') : null;
+        $weekInMonth = $request->query('week_in_month') !== null ? max(1, min(4, (int) $request->query('week_in_month'))) : null;
+
+        return $this->success([
+            'chart_revenue' => $this->chartRevenueSeries($year, $month, $weekInMonth),
+        ]);
+    }
+
+    /**
+     * Export yearly paid revenue summary as CSV.
+     */
+    public function exportYearlyRevenue(Request $request): StreamedResponse
+    {
+        $year = $request->query('year'); // null or "0" means all years
+        $allYears = $year === null || $year === '0';
+        $filterYear = $allYears ? null : (int) $year;
+
+        $query = Order::where('payment_status', 'paid')
+            ->whereNotNull('paid_at')
+            ->selectRaw('YEAR(paid_at) as year, MONTH(paid_at) as month, COUNT(*) as orders_count, SUM(total_price) as revenue');
+        if ($filterYear !== null) {
+            $query->whereYear('paid_at', $filterYear);
+        }
+        $rows = $query->groupByRaw('YEAR(paid_at), MONTH(paid_at)')
+            ->orderByRaw('YEAR(paid_at), MONTH(paid_at)')
+            ->get()
+            ->keyBy(fn ($r) => (string) ($r->year . '-' . $r->month));
+
+        $monthNames = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+        ];
+
+        $filename = $allYears ? 'pendapatan-tahunan-semua-tahun.csv' : "pendapatan-tahunan-{$filterYear}.csv";
+
+        return response()->streamDownload(function () use ($rows, $monthNames, $filterYear, $allYears) {
+            $out = fopen('php://output', 'w');
+            // UTF-8 BOM for Excel
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, ['Tahun', 'Bulan', 'Jumlah Pesanan Lunas', 'Total Pendapatan (Rp)']);
+
+            $start = $allYears ? Carbon::create(2024, 1, 1) : Carbon::create($filterYear, 1, 1);
+            $end = $allYears ? now()->endOfMonth() : Carbon::create($filterYear, 12, 31)->endOfMonth();
+
+            $totalOrders = 0;
+            $totalRevenue = 0.0;
+            $currentYear = null;
+            $yearOrders = 0;
+            $yearRevenue = 0.0;
+
+            $cursor = $start->copy()->startOfMonth();
+            while ($cursor->lte($end)) {
+                $y = $cursor->year;
+                $m = $cursor->month;
+
+                if ($currentYear !== null && $y !== $currentYear) {
+                    fputcsv($out, [$currentYear, 'TOTAL', $yearOrders, number_format($yearRevenue, 2, '.', '')]);
+                    $yearOrders = 0;
+                    $yearRevenue = 0.0;
+                }
+                $currentYear = $y;
+
+                $row = $rows->get($y . '-' . $m);
+                $count = $row ? (int) $row->orders_count : 0;
+                $revenue = $row ? (float) $row->revenue : 0.0;
+
+                $yearOrders += $count;
+                $yearRevenue += $revenue;
+                $totalOrders += $count;
+                $totalRevenue += $revenue;
+
+                fputcsv($out, [$y, $monthNames[$m] ?? $m, $count, number_format($revenue, 2, '.', '')]);
+                $cursor = $cursor->copy()->addMonth();
+            }
+            if ($currentYear !== null) {
+                fputcsv($out, [$currentYear, 'TOTAL', $yearOrders, number_format($yearRevenue, 2, '.', '')]);
+            }
+            fputcsv($out, [$allYears ? 'SEMUA TAHUN' : $filterYear, 'GRAND TOTAL', $totalOrders, number_format($totalRevenue, 2, '.', '')]);
+            fclose($out);
+        }, $filename, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
         ]);
     }
 }

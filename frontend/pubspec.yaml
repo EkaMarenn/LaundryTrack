@@ -16,6 +16,9 @@ dependencies:
   # State management
   provider: ^6.1.5
 
+  # Charting
+  fl_chart: ^0.69.0
+
   # Network
   dio: ^5.7.0
 

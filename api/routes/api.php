@@ -38,6 +38,8 @@ Route::prefix('v1')->group(function () {
         // Admin routes
         Route::prefix('admin')->middleware('admin')->group(function () {
             Route::get('/dashboard', [AdminDashboardController::class, 'index']);
+            Route::get('/dashboard/chart-revenue', [AdminDashboardController::class, 'chartRevenue']);
+            Route::get('/dashboard/export-yearly', [AdminDashboardController::class, 'exportYearlyRevenue']);
 
             // Orders
             Route::get('/orders/export', [AdminOrderController::class, 'export']);

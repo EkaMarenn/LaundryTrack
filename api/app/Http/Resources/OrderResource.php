@@ -26,6 +26,7 @@ class OrderResource extends JsonResource
             'notes' => $this->notes,
             'total_price' => $this->total_price !== null ? (float) $this->total_price : null,
             'payment_method' => $this->payment_method,
+            'payment_channel' => $this->payment_channel,
             'payment_status' => $this->payment_status ?? 'unpaid',
             'paid_at' => $this->paid_at?->toIso8601String(),
             'estimated_completion_at' => $this->estimated_completion_at?->toIso8601String(),

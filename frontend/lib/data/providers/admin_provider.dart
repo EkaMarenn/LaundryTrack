@@ -12,6 +12,8 @@ class AdminProvider extends ChangeNotifier {
   bool _loading = false;
   String? _error;
   Map<String, dynamic> _stats = {};
+  List<Map<String, dynamic>> _chartRevenueSeries = [];
+  String _chartRevenueXTitle = '';
   List<Order> _recentOrders = [];
   List<Order> _orders = [];
   List<CustomerSummary> _customers = [];
@@ -21,6 +23,8 @@ class AdminProvider extends ChangeNotifier {
   bool get loading => _loading;
   String? get error => _error;
   Map<String, dynamic> get stats => _stats;
+  List<Map<String, dynamic>> get chartRevenueSeries => _chartRevenueSeries;
+  String get chartRevenueXTitle => _chartRevenueXTitle;
   List<Order> get recentOrders => _recentOrders;
   List<Order> get orders => _orders;
   List<CustomerSummary> get customers => _customers;
@@ -37,12 +41,48 @@ class AdminProvider extends ChangeNotifier {
     try {
       final data = await _repository.fetchDashboard();
       _stats = Map<String, dynamic>.from(data['stats'] ?? {});
+      _chartRevenueSeries = (data['chart_revenue_series'] as List<dynamic>? ?? [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      _chartRevenueXTitle = data['chart_revenue_x_title'] as String? ?? '';
       _recentOrders = List<Order>.from(data['recent_orders'] ?? []);
     } catch (e) {
       _error = readableError(e);
     } finally {
       _loading = false;
       notifyListeners();
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchChartRevenue({
+    int? year,
+    int? month,
+    int? weekInMonth,
+  }) async {
+    try {
+      return await _repository.fetchChartRevenue(
+        year: year,
+        month: month,
+        weekInMonth: weekInMonth,
+      );
+    } catch (e) {
+      _error = readableError(e);
+      rethrow;
+    }
+  }
+
+  void setChartRevenue(List<Map<String, dynamic>> data, String xTitle) {
+    _chartRevenueSeries = data;
+    _chartRevenueXTitle = xTitle;
+    notifyListeners();
+  }
+
+  Future<List<int>> exportYearlyRevenueCsv(int year) async {
+    try {
+      return await _repository.exportYearlyRevenueCsv(year);
+    } catch (e) {
+      _error = readableError(e);
+      rethrow;
     }
   }
 
@@ -181,6 +221,7 @@ class AdminProvider extends ChangeNotifier {
   Future<Order?> createOrder({
     required int userId,
     required int serviceId,
+    required double weightKg,
     required String notes,
     DateTime? estimatedCompletionAt,
   }) async {
@@ -188,6 +229,7 @@ class AdminProvider extends ChangeNotifier {
       final order = await _repository.createOrder(
         userId: userId,
         serviceId: serviceId,
+        weightKg: weightKg,
         notes: notes,
         estimatedCompletionAt: estimatedCompletionAt,
       );

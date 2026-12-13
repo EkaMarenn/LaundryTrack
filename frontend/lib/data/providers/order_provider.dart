@@ -107,9 +107,9 @@ class CustomerOrderProvider extends ChangeNotifier {
     }
   }
 
-  Future<bool> setPaymentMethod(int orderId, String method) async {
+  Future<bool> setPaymentMethod(int orderId, String method, {String? channel}) async {
     try {
-      final updated = await _repository.setPaymentMethod(orderId, method);
+      final updated = await _repository.setPaymentMethod(orderId, method, channel: channel);
       _selectedOrder = updated;
       _trackingById[orderId] = TrackingData(order: updated, timeline: _trackingById[orderId]?.timeline ?? []);
       final idx = _orders.indexWhere((o) => o.id == updated.id);

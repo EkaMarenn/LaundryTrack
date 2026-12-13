@@ -46,10 +46,15 @@ class OrderRepository {
     return Order.fromJson(Map<String, dynamic>.from(response.data['data'] as Map));
   }
 
-  Future<Order> setPaymentMethod(int orderId, String method) async {
+  Future<Order> setPaymentMethod(int orderId, String method, {String? channel}) async {
+    final data = <String, dynamic>{
+      'payment_method': method,
+    };
+    if (channel != null) data['payment_channel'] = channel;
+
     final response = await _client.guard(() => _client.dio.put(
           '/customer/orders/$orderId/payment-method',
-          data: {'payment_method': method},
+          data: data,
         ));
     return Order.fromJson(Map<String, dynamic>.from(response.data['data'] as Map));
   }
