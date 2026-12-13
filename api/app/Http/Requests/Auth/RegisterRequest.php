@@ -20,7 +20,7 @@ class RegisterRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'min:3', 'max:100'],
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'string', 'confirmed', Password::min(8)->letters()->numbers()],
+            'password' => ['required', 'string', 'confirmed', Password::min(6)->letters()->numbers()],
             'phone' => ['required', 'string', 'max:20', 'regex:/^[0-9+\-\s()]+$/'],
             'address' => ['required', 'string', 'max:500'],
         ];
@@ -39,7 +39,7 @@ class RegisterRequest extends FormRequest
             'email.unique' => 'Email sudah terdaftar.',
             'password.required' => 'Password wajib diisi.',
             'password.confirmed' => 'Konfirmasi password tidak cocok.',
-            'password.min' => 'Password minimal 8 karakter.',
+            'password.min' => 'Password minimal 6 karakter.',
             'phone.required' => 'Nomor telepon wajib diisi.',
             'phone.regex' => 'Nomor telepon hanya boleh berisi angka dan simbol + - ( ).',
             'address.required' => 'Alamat wajib diisi.',

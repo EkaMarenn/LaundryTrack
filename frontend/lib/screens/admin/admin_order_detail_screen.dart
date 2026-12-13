@@ -242,7 +242,7 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
           const SizedBox(height: 8),
           Text(
             hasWeight
-                ? 'Berat tercatat ${AppFormatters.formatWeight(order.weightKg)} • Total ${AppFormatters.formatCurrency(order.totalPrice ?? 0)}'
+                ? 'Berat tercatat ${AppFormatters.formatWeight(order.weightKg)} â€¢ Total ${AppFormatters.formatCurrency(order.totalPrice ?? 0)}'
                 : 'Berat cucian belum diinput. Gunakan aksi terpisah ini setelah pesanan diterima.',
             style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
           ),
@@ -518,7 +518,7 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
                 Text(detail.itemName,
                     style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                 Text(
-                  '${AppFormatters.formatWeight(detail.weightKg)} • ${AppFormatters.formatCurrency(detail.pricePerKg)}/kg',
+                  '${AppFormatters.formatWeight(detail.weightKg)} â€¢ ${AppFormatters.formatCurrency(detail.pricePerKg)}/kg',
                   style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
                 ),
               ],
@@ -619,7 +619,7 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
         'Total pembayaran: *$total*\n'
         'Metode pembayaran: Cash / Transfer\n\n'
         'Silakan pilih metode pembayaran melalui tautan berikut:\n$paymentLink\n\n'
-        'Terima kasih telah menggunakan LaundryTrack.';
+        'Terima kasih telah menggunakan Umbahno.';
 
     final uri = Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(message)}');
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
@@ -860,4 +860,5 @@ class _EditOrderDialogState extends State<_EditOrderDialog> {
     );
   }
 }
+
 

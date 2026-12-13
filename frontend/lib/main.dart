@@ -26,11 +26,11 @@ Future<void> main() async {
   await initializeDateFormatting('id_ID', null);
 
   await ApiClient().init();
-  runApp(const LaundryTrackApp());
+  runApp(const UmbahnoApp());
 }
 
-class LaundryTrackApp extends StatelessWidget {
-  const LaundryTrackApp({super.key});
+class UmbahnoApp extends StatelessWidget {
+  const UmbahnoApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -55,7 +55,7 @@ class LaundryTrackApp extends StatelessWidget {
         ),
       ],
       child: MaterialApp(
-        title: 'LaundryTrack',
+        title: 'Umbahno',
         debugShowCheckedModeBanner: false,
         theme: appTheme,
         home: const _RootGate(),
@@ -144,7 +144,7 @@ class _SplashScreen extends StatelessWidget {
             ),
             const SizedBox(height: 20),
             const Text(
-              'LaundryTrack',
+              'Umbahno',
               style: TextStyle(
                 fontSize: 28,
                 fontWeight: FontWeight.w800,
@@ -169,4 +169,5 @@ class _SplashScreen extends StatelessWidget {
     );
   }
 }
+
 

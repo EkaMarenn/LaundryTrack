@@ -53,7 +53,7 @@ class AdminOrderController extends Controller
     public function export(Request $request): StreamedResponse
     {
         $orders = $this->buildFilteredQuery($request)->get();
-        $filename = 'pesanan-laundrytrack-' . now()->format('Ymd-His') . '.csv';
+        $filename = 'pesanan-umbahno-' . now()->format('Ymd-His') . '.csv';
 
         return response()->streamDownload(function () use ($orders) {
             $handle = fopen('php://output', 'w');
@@ -230,3 +230,4 @@ class AdminOrderController extends Controller
         return $query;
     }
 }
+

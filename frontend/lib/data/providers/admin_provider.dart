@@ -14,6 +14,7 @@ class AdminProvider extends ChangeNotifier {
   Map<String, dynamic> _stats = {};
   List<Map<String, dynamic>> _chartRevenueSeries = [];
   String _chartRevenueXTitle = '';
+  List<int> _yearOptions = [];
   List<Order> _recentOrders = [];
   List<Order> _orders = [];
   List<CustomerSummary> _customers = [];
@@ -25,6 +26,7 @@ class AdminProvider extends ChangeNotifier {
   Map<String, dynamic> get stats => _stats;
   List<Map<String, dynamic>> get chartRevenueSeries => _chartRevenueSeries;
   String get chartRevenueXTitle => _chartRevenueXTitle;
+  List<int> get yearOptions => _yearOptions;
   List<Order> get recentOrders => _recentOrders;
   List<Order> get orders => _orders;
   List<CustomerSummary> get customers => _customers;
@@ -45,6 +47,7 @@ class AdminProvider extends ChangeNotifier {
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
       _chartRevenueXTitle = data['chart_revenue_x_title'] as String? ?? '';
+      _yearOptions = (data['year_options'] as List<dynamic>? ?? []).cast<int>();
       _recentOrders = List<Order>.from(data['recent_orders'] ?? []);
     } catch (e) {
       _error = readableError(e);
@@ -54,17 +57,20 @@ class AdminProvider extends ChangeNotifier {
     }
   }
 
-  Future<List<Map<String, dynamic>>> fetchChartRevenue({
+  Future<Map<String, dynamic>> fetchChartRevenue({
     int? year,
     int? month,
     int? weekInMonth,
   }) async {
     try {
-      return await _repository.fetchChartRevenue(
+      final res = await _repository.fetchChartRevenue(
         year: year,
         month: month,
         weekInMonth: weekInMonth,
       );
+      final years = (res['year_options'] as List<dynamic>? ?? []).cast<int>();
+      if (years.isNotEmpty) _yearOptions = years;
+      return res;
     } catch (e) {
       _error = readableError(e);
       rethrow;

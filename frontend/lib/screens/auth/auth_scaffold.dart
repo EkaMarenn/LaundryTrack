@@ -46,7 +46,7 @@ class BrandMark extends StatelessWidget {
         ),
         const SizedBox(width: 10),
         Text(
-          'LaundryTrack',
+          'Umbahno',
           style: TextStyle(
             fontSize: small ? 20 : 26,
             fontWeight: FontWeight.w800,
@@ -58,4 +58,5 @@ class BrandMark extends StatelessWidget {
     );
   }
 }
+
 

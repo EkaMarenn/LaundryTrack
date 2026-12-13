@@ -230,7 +230,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
             const SizedBox(height: 16),
             const Text(
-              'LaundryTrack v1.0.0',
+              'Umbahno v1.0.0',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, color: AppColors.textMuted),
             ),
@@ -318,7 +318,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         title: const Text('Keluar dari akun?'),
-        content: const Text('Anda akan keluar dari aplikasi LaundryTrack.'),
+        content: const Text('Anda akan keluar dari aplikasi Umbahno.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -338,3 +338,4 @@ class _ProfileScreenState extends State<ProfileScreen> {
     await auth.logout();
   }
 }
+

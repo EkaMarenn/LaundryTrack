@@ -43,7 +43,7 @@ class _SplashContent extends StatelessWidget {
         ),
         const SizedBox(height: 20),
         const Text(
-          'LaundryTrack',
+          'Umbahno',
           style: TextStyle(
             fontSize: 28,
             fontWeight: FontWeight.w800,
@@ -74,3 +74,4 @@ class _SplashContent extends StatelessWidget {
     );
   }
 }
+

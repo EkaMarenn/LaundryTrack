@@ -17,14 +17,23 @@ class AdminRepository {
     final chartRevenue = (data['chart_revenue'] as Map<String, dynamic>? ?? {});
     final series = chartRevenue['series'] as List<dynamic>? ?? [];
     final xTitle = chartRevenue['x_title'] as String? ?? '';
+    final yearOptions = (data['year_options'] as List<dynamic>? ?? [])
+        .map((e) => (e as num).toInt())
+        .toList();
     final recentOrders = (data['recent_orders'] as List<dynamic>? ?? [])
         .map((e) => Order.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList();
 
-    return {'stats': stats, 'chart_revenue_series': series, 'chart_revenue_x_title': xTitle, 'recent_orders': recentOrders};
+    return {
+      'stats': stats,
+      'chart_revenue_series': series,
+      'chart_revenue_x_title': xTitle,
+      'year_options': yearOptions,
+      'recent_orders': recentOrders,
+    };
   }
 
-  Future<List<Map<String, dynamic>>> fetchChartRevenue({
+  Future<Map<String, dynamic>> fetchChartRevenue({
     int? year,
     int? month,
     int? weekInMonth,
@@ -40,9 +49,14 @@ class AdminRepository {
         ));
 
     final data = response.data['data'] as Map<String, dynamic>;
-    return (data['chart_revenue']?['series'] as List<dynamic>? ?? [])
+    final series = (data['chart_revenue']?['series'] as List<dynamic>? ?? [])
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
+    final yearOptions = (data['year_options'] as List<dynamic>? ?? [])
+        .map((e) => (e as num).toInt())
+        .toList();
+    final xTitle = data['chart_revenue']?['x_title'] as String? ?? '';
+    return {'series': series, 'year_options': yearOptions, 'x_title': xTitle};
   }
 
   Future<List<int>> exportYearlyRevenueCsv(int year) async {

@@ -31,23 +31,23 @@ class AdminDashboardController extends Controller
             ->limit(10)
             ->get();
 
+        // Pendapatan hari ini berdasarkan tanggal pembayaran (zona waktu Asia/Jakarta).
         $revenueToday = (float) Order::where('payment_status', 'paid')
+            ->whereNotNull('paid_at')
             ->whereDate('paid_at', today())
             ->sum('total_price');
 
-        $weekStart = now()->startOfWeek(Carbon::MONDAY);
-        $weekEnd = now()->endOfWeek(Carbon::SUNDAY);
-        $revenueWeek = (float) Order::where('payment_status', 'paid')
-            ->whereNotNull('paid_at')
-            ->whereDate('paid_at', '>=', $weekStart->toDateString())
-            ->whereDate('paid_at', '<=', $weekEnd->toDateString())
-            ->sum('total_price');
+        $monthNames = [1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember'];
+        $revenueTodayLabel = now()->day . ' ' . $monthNames[(int) now()->month] . ' ' . now()->year;
 
         $unpaidRevenue = (float) Order::where('payment_status', 'unpaid')
             ->whereNotNull('total_price')
             ->sum('total_price');
 
-        $chartRevenue = $this->chartRevenueSeries((int) now()->year, (int) now()->month, null);
+        // Default grafik: pendapatan harian pada minggu berjalan dalam bulan ini.
+        $chartRevenue = $this->chartRevenueSeries((int) now()->year, (int) now()->month, $this->currentWeekInMonth());
 
         return $this->success([
             'stats' => [
@@ -62,14 +62,13 @@ class AdminDashboardController extends Controller
                 'total_customers' => User::where('role', 'customer')->count(),
                 'total_services' => Service::count(),
                 'revenue_today' => $revenueToday,
-                'revenue_week' => $revenueWeek,
-                'revenue_week_start' => $weekStart->toDateString(),
-                'revenue_week_end' => $weekEnd->toDateString(),
+                'revenue_today_label' => $revenueTodayLabel,
                 'revenue' => $revenueToday,
                 'unpaid_revenue' => $unpaidRevenue,
                 'orders_today' => Order::whereDate('created_at', today())->count(),
             ],
             'chart_revenue' => $chartRevenue,
+            'year_options' => $this->availableYears(),
             'recent_orders' => $recent->map(fn (Order $order) => new OrderResource($order)),
         ]);
     }
@@ -124,12 +123,15 @@ class AdminDashboardController extends Controller
 
             if ($weekInMonth !== null) {
                 // Daily revenue for the selected week of the month.
+                // Skip future dates (beyond today) — only show up to today.
                 $weekStart = $monthStart->copy()->addDays(max(0, $weekInMonth - 1) * 7);
                 $weekEnd = $weekInMonth >= 4 ? $monthEnd : $weekStart->copy()->addDays(6);
+                $today = now()->copy()->startOfDay();
 
                 $series = [];
                 $cursor = $weekStart->copy();
                 while ($cursor->lte($weekEnd)) {
+                    if ($cursor->copy()->startOfDay()->gt($today)) break; // no future dates
                     $series[] = [
                         'label' => $cursor->format('d/M'),
                         'title' => $cursor->day . ' ' . $monthNames[$cursor->month] . ' ' . $cursor->year,
@@ -145,15 +147,18 @@ class AdminDashboardController extends Controller
             }
 
             // 4 weekly buckets: Mg 1 (1-7), Mg 2 (8-14), Mg 3 (15-21), Mg 4 (22-end).
+            // Skip buckets entirely in the future.
             $bucketRanges = [
                 [1, 7],
                 [8, 14],
                 [15, 21],
                 [22, $monthEnd->day],
             ];
+            $today = now()->copy()->startOfDay();
             $series = [];
             foreach ($bucketRanges as $idx => [$fromDay, $toDay]) {
                 $bucketStart = Carbon::create($year, $month, $fromDay)->startOfDay();
+                if ($bucketStart->gt($today)) continue; // skip future buckets
                 $bucketEnd = Carbon::create($year, $month, $toDay)->endOfDay();
                 $series[] = [
                     'label' => 'Mg ' . ($idx + 1),
@@ -210,6 +215,39 @@ class AdminDashboardController extends Controller
     }
 
     /**
+     * Get the current week number (Mg 1–4) based on day-of-month buckets:
+     * Mg 1: 1–7, Mg 2: 8–14, Mg 3: 15–21, Mg 4: 22–end of month.
+     * Returns 1–4 for the current day, or 1 if day is before the 1st bucket.
+     */
+    private function currentWeekInMonth(): int
+    {
+        $day = (int) now()->day;
+        if ($day >= 22) return 4;
+        if ($day >= 15) return 3;
+        if ($day >= 8) return 2;
+        return 1;
+    }
+
+    /**
+     * Distinct years available from order data (desc), from earliest order year to current year.
+     */
+    private function availableYears(): array
+    {
+        $years = Order::query()
+            ->selectRaw('DISTINCT YEAR(created_at) as y')
+            ->orderByDesc('y')
+            ->pluck('y')
+            ->map(fn ($y) => (int) $y)
+            ->values()
+            ->all();
+
+        if (empty($years)) {
+            $years = [(int) now()->year];
+        }
+        return $years;
+    }
+
+    /**
      * Chart revenue endpoint (drill-down: year → month → week → day).
      */
     public function chartRevenue(Request $request): JsonResponse
@@ -218,8 +256,19 @@ class AdminDashboardController extends Controller
         $month = $request->query('month') !== null ? (int) $request->query('month') : null;
         $weekInMonth = $request->query('week_in_month') !== null ? max(1, min(4, (int) $request->query('week_in_month'))) : null;
 
+        // Clamp future periods.
+        $now = now();
+        if ($year !== null && $year > (int) $now->year) $year = (int) $now->year;
+        if ($year !== null && $year === (int) $now->year) {
+            if ($month !== null && $month > (int) $now->month) $month = (int) $now->month;
+            if ($month !== null && $month === (int) $now->month && $weekInMonth !== null && $weekInMonth > $this->currentWeekInMonth()) {
+                $weekInMonth = $this->currentWeekInMonth();
+            }
+        }
+
         return $this->success([
             'chart_revenue' => $this->chartRevenueSeries($year, $month, $weekInMonth),
+            'year_options' => $this->availableYears(),
         ]);
     }
 

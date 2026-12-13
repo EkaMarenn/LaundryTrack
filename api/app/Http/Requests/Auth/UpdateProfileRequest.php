@@ -31,7 +31,7 @@ class UpdateProfileRequest extends FormRequest
             'phone' => ['required', 'string', 'max:20', 'regex:/^[0-9+\-\s()]+$/'],
             'address' => ['required', 'string', 'max:500'],
             'current_password' => ['nullable', 'string'],
-            'new_password' => ['nullable', 'string', 'confirmed', Password::min(8)->letters()->numbers()],
+            'new_password' => ['nullable', 'string', 'confirmed', Password::min(6)->letters()->numbers()],
         ];
     }
 
@@ -47,7 +47,7 @@ class UpdateProfileRequest extends FormRequest
             'phone.required' => 'Nomor telepon wajib diisi.',
             'phone.regex' => 'Nomor telepon hanya boleh berisi angka dan simbol + - ( ).',
             'address.required' => 'Alamat wajib diisi.',
-            'new_password.min' => 'Password baru minimal 8 karakter.',
+            'new_password.min' => 'Password baru minimal 6 karakter.',
             'new_password.confirmed' => 'Konfirmasi password baru tidak cocok.',
         ];
     }

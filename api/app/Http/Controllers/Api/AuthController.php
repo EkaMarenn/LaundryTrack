@@ -33,7 +33,7 @@ class AuthController extends Controller
         return $this->success([
             'user' => new UserResource($user),
             'token' => $token,
-        ], 'Registrasi berhasil. Selamat datang di LaundryTrack!', 201);
+        ], 'Registrasi berhasil. Selamat datang di Umbahno!', 201);
     }
 
     public function login(LoginRequest $request): JsonResponse
@@ -90,3 +90,4 @@ class AuthController extends Controller
         return $this->success(null, 'Logout berhasil.');
     }
 }
+

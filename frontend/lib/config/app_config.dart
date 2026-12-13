@@ -19,7 +19,8 @@ class AppConfig {
   static String get apiBase => '$baseUrl/api/v1';
 
   // Kept consistent with backend
-  static const String appName = 'LaundryTrack';
+  static const String appName = 'Umbahno';
   static const int orderRequestTimeoutSeconds = 30;
 }
+
 

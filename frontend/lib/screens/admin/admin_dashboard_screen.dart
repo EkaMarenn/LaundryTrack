@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
@@ -29,7 +30,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   bool _chartLoading = false;
   int _filterYear = DateTime.now().year;
   int _filterMonth = DateTime.now().month;
-  int? _weekInMonth;
+  int? _weekInMonth = (((DateTime.now().day - 1) ~/ 7) + 1).clamp(1, 4);
 
   Future<void> _load() => context.read<AdminProvider>().fetchDashboard();
 
@@ -59,7 +60,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     }
   }
 
-  Widget _compactExportButton() {
+  Widget _compactExportButton(AdminProvider admin) {
+    final years = admin.yearOptions;
     return PopupMenuButton<int>(
       tooltip: 'Ekspor Pendapatan Tahunan',
       enabled: !_exporting,
@@ -69,7 +71,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       },
       itemBuilder: (_) => [
         const PopupMenuItem<int>(value: 0, child: Text('Semua Tahun')),
-        ...[2026, 2025, 2024].map((y) => PopupMenuItem<int>(value: y, child: Text('$y'))),
+        ...years.map((y) => PopupMenuItem<int>(value: y, child: Text('$y'))),
       ],
       child: Container(
         height: 32,
@@ -96,13 +98,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   Future<void> _applyChartFilter() async {
     setState(() => _chartLoading = true);
     try {
-      final data = await context.read<AdminProvider>().fetchChartRevenue(
+      final res = await context.read<AdminProvider>().fetchChartRevenue(
             year: _filterYear == 0 ? null : _filterYear,
             month: _filterMonth == 0 ? null : _filterMonth,
             weekInMonth: _weekInMonth,
           );
       if (!mounted) return;
-      context.read<AdminProvider>().setChartRevenue(data, '');
+      final series = (res['series'] as List<dynamic>? ?? [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      final xTitle = res['x_title'] as String? ?? '';
+      context.read<AdminProvider>().setChartRevenue(series, xTitle);
     } catch (_) {
       if (!mounted) return;
       showAppSnackBar(context, message: 'Gagal memuat grafik pendapatan.');
@@ -163,10 +169,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       );
     }
 
-    final revenueWeek = admin.statDouble('revenue_week');
-    final weekStart = admin.stats['revenue_week_start'] as String? ?? '';
-    final weekEnd = admin.stats['revenue_week_end'] as String? ?? '';
-    final weekPeriod = '$weekStart – $weekEnd';
+    final revenueToday = admin.statDouble('revenue_today');
+    final todayLabel = admin.stats['revenue_today_label'] as String? ?? '';
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
@@ -197,16 +201,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     const Text('Kelola pesanan dan pantau operasional laundry.',
                         style: TextStyle(color: Colors.white70, fontSize: 13)),
                     const SizedBox(height: 14),
-                    Text(AppFormatters.formatCurrency(revenueWeek),
+                    Text(AppFormatters.formatCurrency(revenueToday),
                         style: const TextStyle(
                             color: Colors.white,
                             fontSize: 24,
                             fontWeight: FontWeight.w800)),
-                    const Text('Pendapatan Minggu Ini',
+                    const Text('Pendapatan Hari Ini',
                         style: TextStyle(color: Colors.white70, fontSize: 12)),
-                    if (weekPeriod.trim().isNotEmpty && weekStart.isNotEmpty)
+                    if (todayLabel.trim().isNotEmpty)
                       Text(
-                        'Periode: $weekStart s.d. $weekEnd',
+                        todayLabel,
                         style: const TextStyle(color: Colors.white60, fontSize: 11),
                       ),
                   ],
@@ -264,17 +268,70 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   Widget _chartRevenueCard(AdminProvider admin) {
     final data = admin.chartRevenueSeries;
-    final maxY = data.fold<double>(0, (m, e) {
+    final rawMax = data.fold<double>(0, (m, e) {
       final v = (e['revenue'] as num?)?.toDouble() ?? 0;
       return v > m ? v : m;
     });
-    final top = maxY <= 0 ? 100000.0 : (maxY * 1.2);
 
-    final years = List<int>.generate(6, (i) => DateTime.now().year - i);
+    // "Nice" Y axis: interval rapi (1/2/2.5/5 x 10^n), 4-6 label, maxY dibulatkan ke atas.
+    double niceInterval(double maxVal) {
+      if (maxVal <= 0) return 25000;
+      final target = maxVal * 1.1; // ~10% headroom
+      const steps = [1.0, 2.0, 2.5, 5.0, 10.0];
+      double best = 25000;
+      double bestScore = double.infinity;
+      final baseMag = math.pow(10, (math.log(target / 4) / math.ln10).floor()).toDouble();
+      for (final magMul in [0.1, 1.0, 10.0, 100.0]) {
+        final mag = baseMag * magMul;
+        for (final s in steps) {
+          final interval = s * mag;
+          if (interval <= 0) continue;
+          final ticks = (target / interval).ceil();
+          if (ticks < 4 || ticks > 6) continue;
+          // prefer ticks closer to 5, and prefer "cleaner" steps (5,2,2.5,1)
+          final score = (ticks - 5).abs().toDouble() + (s == 2.5 ? 0.1 : 0.0);
+          if (score < bestScore) {
+            bestScore = score;
+            best = interval;
+          }
+        }
+      }
+      // fallback (wider range)
+      if (bestScore == double.infinity) {
+        for (final magMul in [0.01, 0.1, 1.0, 10.0, 100.0]) {
+          final mag = baseMag * magMul;
+          for (final s in steps) {
+            final interval = s * mag;
+            if (interval <= 0) continue;
+            final ticks = (target / interval).ceil();
+            if (ticks < 3 || ticks > 7) continue;
+            final score = (ticks - 5).abs().toDouble();
+            if (score < bestScore) {
+              bestScore = score;
+              best = interval;
+            }
+          }
+        }
+      }
+      return best;
+    }
+
+    final yInterval = niceInterval(rawMax);
+    final niceMaxY = rawMax <= 0 ? yInterval * 4 : ((rawMax * 1.1) / yInterval).ceil() * yInterval;
+
+    final years = admin.yearOptions.isNotEmpty
+        ? admin.yearOptions
+        : [DateTime.now().year];
     final monthLabels = {
       1: 'Januari', 2: 'Februari', 3: 'Maret', 4: 'April', 5: 'Mei', 6: 'Juni',
       7: 'Juli', 8: 'Agustus', 9: 'September', 10: 'Oktober', 11: 'November', 12: 'Desember',
     };
+    final now = DateTime.now();
+    final maxMonth = (_filterYear != 0 && _filterYear == now.year) ? now.month : 12;
+    final availableMonths = List<int>.generate(maxMonth, (i) => i + 1);
+    final currentWeek = (((now.day - 1) ~/ 7) + 1).clamp(1, 4);
+    final maxWeek = (_filterYear == now.year && _filterMonth == now.month) ? currentWeek : 4;
+    final availableWeeks = List<int>.generate(maxWeek, (i) => i + 1);
     String xTitle;
     if (_filterMonth != 0 && _weekInMonth != null) {
       xTitle = 'Mg $_weekInMonth - ${monthLabels[_filterMonth]} $_filterYear';
@@ -285,7 +342,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     } else if (_filterYear != 0) {
       xTitle = '$_filterYear';
     } else {
-      xTitle = 'Januari 2024 - ${monthLabels[DateTime.now().month]} ${DateTime.now().year}';
+      final earliest = years.isNotEmpty ? years.last : now.year;
+      xTitle = 'Januari $earliest - ${monthLabels[now.month]} ${now.year}';
     }
 
     return Container(
@@ -318,7 +376,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 ),
               ),
               const SizedBox(width: 10),
-              _compactExportButton(),
+              _compactExportButton(admin),
             ],
           ),
           const SizedBox(height: 12),
@@ -350,6 +408,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       : (v) {
                           setState(() {
                             _filterYear = v ?? 0;
+                            final now = DateTime.now();
+                            if (_filterYear == now.year && _filterMonth > now.month) {
+                              _filterMonth = now.month;
+                            }
                             _weekInMonth = null;
                           });
                           _applyChartFilter();
@@ -371,7 +433,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   ),
                   items: [
                     const DropdownMenuItem(value: 0, child: Text('Semua', overflow: TextOverflow.ellipsis)),
-                    ...List.generate(12, (i) => i + 1)
+                    ...availableMonths
                         .map((m) => DropdownMenuItem(value: m, child: Text(monthLabels[m]!, overflow: TextOverflow.ellipsis))),
                   ],
                   onChanged: _chartLoading || _exporting
@@ -399,12 +461,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       isDense: true,
                       contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 10),
                     ),
-                    items: const [
-                      DropdownMenuItem<int?>(value: null, child: Text('Semua', overflow: TextOverflow.ellipsis)),
-                      DropdownMenuItem<int?>(value: 1, child: Text('Mg 1')),
-                      DropdownMenuItem<int?>(value: 2, child: Text('Mg 2')),
-                      DropdownMenuItem<int?>(value: 3, child: Text('Mg 3')),
-                      DropdownMenuItem<int?>(value: 4, child: Text('Mg 4')),
+                    items: [
+                      const DropdownMenuItem<int?>(value: null, child: Text('Semua', overflow: TextOverflow.ellipsis)),
+                      ...availableWeeks.map((w) => DropdownMenuItem<int?>(value: w, child: Text('Mg $w'))),
                     ],
                     onChanged: _chartLoading || _exporting
                         ? null
@@ -424,30 +483,46 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             child: data.isEmpty
                 ? const Center(child: Text('Belum ada data pendapatan.', style: TextStyle(color: AppColors.textMuted)))
                 : Padding(
-                    padding: const EdgeInsets.only(left: 8, right: 8, top: 10, bottom: 8),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final pointWidth = 56.0;
-                        final minWidth = constraints.maxWidth;
-                        final chartWidth = (data.length * pointWidth).clamp(minWidth, 5000.0);
-                        return SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: SizedBox(
-                            width: chartWidth,
-                            child: LineChart(
-                              LineChartData(
-                                minY: 0,
-                                maxY: top * 1.35,
-                                clipData: FlClipData.none(),
-                                gridData: FlGridData(
-                                  show: true,
-                                  drawVerticalLine: false,
-                                  horizontalInterval: top / 4,
-                                  getDrawingHorizontalLine: (v) => FlLine(
-                                    color: AppColors.border.withValues(alpha: 0.6),
-                                    strokeWidth: 1,
-                                  ),
-                                ),
+                    padding: const EdgeInsets.only(left: 0, right: 8, top: 16, bottom: 4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Center(
+                          child: RotatedBox(
+                            quarterTurns: 3,
+                            child: Text(
+                              'Pendapatan (Rp.)',
+                              style: TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final pointWidth = 56.0;
+                              final minWidth = constraints.maxWidth;
+                              final chartWidth = (data.length * pointWidth).clamp(minWidth, 5000.0);
+                              return SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: SizedBox(
+                                  width: chartWidth,
+                                  child: LineChart(
+                                    LineChartData(
+                                      minX: -0.4,
+                                      maxX: (data.length - 1) + 0.4,
+                                      minY: 0,
+                                      maxY: niceMaxY,
+                                      clipData: const FlClipData.none(),
+                                      gridData: FlGridData(
+                                        show: true,
+                                        drawVerticalLine: false,
+                                        horizontalInterval: yInterval,
+                                        getDrawingHorizontalLine: (v) => FlLine(
+                                          color: AppColors.border.withValues(alpha: 0.6),
+                                          strokeWidth: 1,
+                                        ),
+                                      ),
                                 borderData: FlBorderData(show: false),
                                 lineTouchData: LineTouchData(
                                   handleBuiltInTouches: true,
@@ -474,20 +549,35 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                   topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
                                   rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
                                   leftTitles: AxisTitles(
-                                    axisNameWidget: const Text(
-                                      'Pendapatan (Rp.)',
-                                      style: TextStyle(fontSize: 11, color: AppColors.textSecondary, fontWeight: FontWeight.w600),
-                                    ),
-                                    axisNameSize: 26,
                                     sideTitles: SideTitles(
                                       showTitles: true,
-                                      reservedSize: 62,
+                                      reservedSize: 46,
+                                      interval: yInterval,
                                       getTitlesWidget: (value, meta) {
+                                        // Hanya label pada kelipatan interval (0 disembunyikan).
+                                        if (value < 0) return const SizedBox.shrink();
+                                        final isTick = (value % yInterval).abs() < 0.01 ||
+                                            (yInterval - (value % yInterval)).abs() < 0.01;
+                                        if (!isTick) return const SizedBox.shrink();
                                         if (value == 0) return const SizedBox.shrink();
-                                        final label = value >= 1000000
-                                            ? '${(value / 1000000).toStringAsFixed(1)}jt'
-                                            : '${(value / 1000).toStringAsFixed(0)}rb';
-                                        return Text(label, style: const TextStyle(fontSize: 10, color: AppColors.textMuted));
+                                        if (value > niceMaxY + 0.01) return const SizedBox.shrink();
+
+                                        String label;
+                                        if (value >= 1000000) {
+                                          final jt = value / 1000000;
+                                          label = jt % 1 == 0 ? '${jt.toStringAsFixed(0)}jt' : '${jt.toStringAsFixed(1).replaceAll('.', ',')}jt';
+                                        } else if (value >= 1000) {
+                                          final rb = value / 1000;
+                                          label = rb % 1 == 0 ? '${rb.toStringAsFixed(0)}rb' : '${rb.toStringAsFixed(1).replaceAll('.', ',')}rb';
+                                        } else {
+                                          label = value.toStringAsFixed(0);
+                                        }
+                                        return Padding(
+                                          padding: const EdgeInsets.only(right: 10),
+                                          child: Text(label,
+                                              style: const TextStyle(fontSize: 10, color: AppColors.textMuted),
+                                              textAlign: TextAlign.right),
+                                        );
                                       },
                                     ),
                                   ),
@@ -546,6 +636,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       },
                     ),
                   ),
+                ],
+              ),
+            ),
           ),
         ],
       ),
