@@ -101,7 +101,7 @@ class DatabaseSeeder extends Seeder
         }
         $totalOrders = array_sum($dayCounts);
 
-        // Pass 2: distribusi pelanggan berbobot â€” 2 loyal, 4 sedang, 4 jarang.
+        // Pass 2: distribusi pelanggan berbobot — 2 loyal, 4 sedang, 4 jarang.
         // Total tetap sama, setiap pelanggan mendapat jumlah berbeda (semua unik).
         $loyalTotal = (int) round($totalOrders * 0.36);
         $loyalA = intdiv($loyalTotal, 2) + 5;
@@ -119,7 +119,7 @@ class DatabaseSeeder extends Seeder
 
         $counts = [$loyalA, $loyalB, $medium[0], $medium[1], $medium[2], $medium[3], $rare[0], $rare[1], $rare[2], $rare[3]];
 
-        // Pool pelanggan sesuai bobot, lalu diacak dengan seed tetap agar tersebar 2024â€“2026.
+        // Pool pelanggan sesuai bobot, lalu diacak dengan seed tetap agar tersebar 2024–2026.
         $pool = [];
         foreach ($counts as $idx => $count) {
             $pool = array_merge($pool, array_fill(0, $count, $idx));
@@ -173,7 +173,7 @@ class DatabaseSeeder extends Seeder
                     $status = 'completed';
                     $paymentStatus = 'paid';
                 } elseif ($dayAge >= 1) {
-                    // 1â€“3 hari lalu: campuran alur (Baru, Diproses, Siap Diambil, Selesai).
+                    // 1–3 hari lalu: campuran alur (Baru, Diproses, Siap Diambil, Selesai).
                     $status = ['order_received', 'washing', 'drying', 'ironing', 'ready_for_pickup', 'completed'][mt_rand(0, 5)];
                     $readyToPay = in_array($status, ['completed', 'ready_for_pickup']);
                     $payChance = match ($status) {
@@ -229,20 +229,52 @@ class DatabaseSeeder extends Seeder
                     'updated_at' => $paidAt,
                 ]);
 
-                // Riwayat status (satu baris awal)
-                OrderStatusHistory::create([
-                    'order_id' => $order->id,
-                    'status' => $status,
-                    'changed_by_id' => null,
-                    'notes' => 'Status awal saat pesanan dibuat.',
-                    'created_at' => $paidAt,
-                ]);
+                // Riwayat status berurutan dari Pesanan Diterima sampai status akhir
+                $statusFlow = ['order_received','washing','drying','ironing','ready_for_pickup','completed'];
+                $endIdx = array_search($status, $statusFlow, true);
+                if ($endIdx === false) $endIdx = 0;
+                $stepMinutes = 30;
+                for ($si = 0; $si <= $endIdx; $si++) {
+                    $st = $statusFlow[$si];
+                    $ts = (clone $paidAt)->addMinutes($si * $stepMinutes);
+                    OrderStatusHistory::create([
+                        'order_id' => $order->id,
+                        'status' => $st,
+                        'changed_by_id' => ($si === 0 ? null : User::where('role','admin')->value('id')),
+                        'notes' => $si === 0 ? 'Pesanan dibuat oleh pelanggan.' : null,
+                        'created_at' => $ts,
+                    ]);
+                }
+
+                // Konfirmasi + kunci berat untuk status lanjutan
+                if ($status !== 'order_received') {
+                    $order->update([
+                        'confirmed_at' => (clone $paidAt)->addMinutes(10),
+                        'confirmed_by' => User::where('role','admin')->value('id'),
+                        'weight_locked_at' => (clone $paidAt)->addMinutes(20),
+                        'weight_locked_by' => User::where('role','admin')->value('id'),
+                    ]);
+                }
 
                 $created++;
             }
 
             $cursor->addDay();
         }
+
+        // --- Normalisasi: pastikan order lanjutan sudah confirmed+locked (idempotent) ---
+        $adminUser = User::where('role','admin')->first();
+        $advancedStatuses = ['washing','drying','ironing','ready_for_pickup','completed'];
+        Order::whereIn('status', $advancedStatuses)->get()->each(function($o) use ($adminUser){
+            $updates = [];
+            if(empty($o->confirmed_at)){ $updates['confirmed_at']= ($o->created_at ?? now())->copy()->addMinutes(10); $updates['confirmed_by']=$adminUser?->id; }
+            if(empty($o->weight_locked_at)){ $updates['weight_locked_at']= ($o->created_at ?? now())->copy()->addMinutes(20); $updates['weight_locked_by']=$adminUser?->id; }
+            if($o->weight_kg === null || (float)$o->weight_kg <= 0){ $w=($o->id % 8)+1; $price=$o->service?->price_per_kg ?? 8000; $updates['weight_kg']=$w; $updates['total_price']=round($w*$price,2); }
+            if(!empty($updates)) $o->update($updates);
+        });
+        OrderStatusHistory::where('status','!=','order_received')->where('notes','like','Pesanan dibuat%')->update(['notes'=>null]);
+
+        $this->ensureDec13RevenueTopUp($adminUser);
 
         // --- Ringkasan ---
         $this->command?->info("Seed selesai: {$created} pesanan baru, {$skipped} dilewati.");
@@ -254,6 +286,54 @@ class DatabaseSeeder extends Seeder
         $this->command?->info("Total pesanan: " . Order::count());
         $this->command?->info("Total pelanggan: " . User::where('role', 'customer')->count());
         $this->command?->info("Total detail: " . OrderDetail::count());
+    }
+
+    /**
+     * Idempotent: ensure 2026-12-13 has >= 200k verified revenue (without touching existing orders).
+     */
+    private function ensureDec13RevenueTopUp($adminUser): void
+    {
+        $day = '2026-12-13';
+        $rev = (float) Order::where('payment_status','verified')->whereDate('verified_at',$day)->sum('total_price');
+        if ($rev >= 200000) return;
+
+        $services = Service::all()->keyBy('name');
+        $users = User::where('role','customer')->get()->keyBy('name');
+        $rows = [
+            ['code'=>'U-20261213-0008','customer'=>'Lika','service'=>'Cuci Setrika','weight'=>6,'method'=>'cash','created'=>'2026-12-13 10:15:00','paid'=>'2026-12-13 13:10:00','verified'=>'2026-12-13 13:20:00','notes'=>'Pisahkan baju putih'],
+            ['code'=>'U-20261213-0009','customer'=>'Shoffi','service'=>'Cuci Kering','weight'=>6,'method'=>'transfer','created'=>'2026-12-13 11:30:00','paid'=>'2026-12-13 14:05:00','verified'=>'2026-12-13 14:15:00','notes'=>null],
+            ['code'=>'U-20261213-0010','customer'=>'Icha','service'=>'Cuci Seluruh','weight'=>4,'method'=>'cash','created'=>'2026-12-13 12:45:00','paid'=>'2026-12-13 16:00:00','verified'=>'2026-12-13 16:10:00','notes'=>'Tanpa pewangi'],
+        ];
+
+        foreach ($rows as $r) {
+            if (Order::where('order_number',$r['code'])->exists()) continue;
+            $cust = $users[$r['customer']] ?? null;
+            $svc = $services[$r['service']] ?? null;
+            if (!$cust || !$svc) continue;
+            $weight = (int)$r['weight'];
+            $total = $weight * (float)$svc->price_per_kg;
+            $createdAt = \Carbon\Carbon::parse($r['created'],'Asia/Jakarta');
+            $paidAt = \Carbon\Carbon::parse($r['paid'],'Asia/Jakarta');
+            $verifiedAt = \Carbon\Carbon::parse($r['verified'],'Asia/Jakarta');
+
+            $order = Order::create([
+                'order_number'=>$r['code'],'user_id'=>$cust->id,'service_id'=>$svc->id,
+                'weight_kg'=>$weight,'weight_locked_at'=>$createdAt->copy()->addMinutes(20),'weight_locked_by'=>$adminUser?->id,
+                'notes'=>$r['notes'],'status'=>'completed','confirmed_at'=>$createdAt->copy()->addMinutes(10),'confirmed_by'=>$adminUser?->id,
+                'estimated_completion_at'=>$createdAt->copy()->addDay(),'total_price'=>$total,
+                'payment_method'=>$r['method'],'payment_channel'=>null,'payment_status'=>'verified',
+                'paid_at'=>$paidAt,'verified_at'=>$verifiedAt,'verified_by'=>$adminUser?->id,
+                'created_at'=>$createdAt,'updated_at'=>$verifiedAt,
+            ]);
+            OrderDetail::create(['order_id'=>$order->id,'item_name'=>$svc->name,'quantity'=>1,'weight_kg'=>$weight,'price_per_kg'=>$svc->price_per_kg,'subtotal'=>$total,'created_at'=>$createdAt,'updated_at'=>$createdAt]);
+            $flow=['order_received','washing','drying','ironing','ready_for_pickup','completed'];
+            foreach($flow as $i=>$st){
+                $ts=$createdAt->copy()->addMinutes($i*30);
+                if($st==='ready_for_pickup') $ts=$paidAt->copy()->subMinutes(30);
+                if($st==='completed') $ts=$verifiedAt->copy()->addMinutes(10);
+                OrderStatusHistory::create(['order_id'=>$order->id,'status'=>$st,'changed_by_id'=>$i===0?null:$adminUser?->id,'notes'=>$i===0?'Pesanan dibuat oleh pelanggan.':null,'created_at'=>$ts]);
+            }
+        }
     }
 
     /** Tabel 10 pelanggan untuk ditampilkan setelah selesai. */

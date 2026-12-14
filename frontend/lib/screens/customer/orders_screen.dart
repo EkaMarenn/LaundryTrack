@@ -91,47 +91,51 @@ class _CustomerOrdersScreenState extends State<CustomerOrdersScreen> {
     return Container(
       color: AppColors.background,
       padding: const EdgeInsets.only(top: 4, bottom: 8),
-      child: SizedBox(
-        height: 38,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          itemCount: filters.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 8),
-          itemBuilder: (context, index) {
-            final filter = filters[index];
-            final selected = _selectedStatus == filter.$1;
-            return GestureDetector(
-              onTap: () {
-                setState(() => _selectedStatus = filter.$1);
-                _load();
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                decoration: BoxDecoration(
-                  color: selected ? AppColors.primary : Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: selected ? AppColors.primary : AppColors.border,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+        child: Row(
+          children: [
+            for (int index = 0; index < filters.length; index++) ...[
+              if (index > 0) const SizedBox(width: 8),
+              Builder(builder: (context) {
+                final filter = filters[index];
+                final selected = _selectedStatus == filter.$1;
+                return GestureDetector(
+                  onTap: () {
+                    setState(() => _selectedStatus = filter.$1);
+                    _load();
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: selected ? AppColors.primary : Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: selected ? AppColors.primary : AppColors.border,
+                      ),
+                    ),
+                    child: Text(
+                      filter.$2,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.visible,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: selected ? Colors.white : AppColors.textSecondary,
+                      ),
+                    ),
                   ),
-                ),
-                child: Text(
-                  filter.$2,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: selected ? Colors.white : AppColors.textSecondary,
-                  ),
-                ),
-              ),
-            );
-          },
+                );
+              }),
+            ],
+          ],
         ),
       ),
     );
   }
-
   Widget _buildBody(CustomerOrderProvider provider) {
     if (provider.loading && provider.orders.isEmpty) {
       return const LoadingState(message: 'Memuat pesanan...');

@@ -17,6 +17,11 @@ class Order {
     this.paymentChannel,
     this.paymentStatus = 'unpaid',
     this.paidAt,
+    this.verifiedAt,
+    this.verifiedByName,
+    this.weightLockedAt,
+    this.confirmedAt,
+    this.confirmedByName,
     this.estimatedCompletionAt,
     this.createdAt,
     this.updatedAt,
@@ -38,6 +43,11 @@ class Order {
   final String? paymentChannel;
   final String paymentStatus;
   final DateTime? paidAt;
+  final DateTime? verifiedAt;
+  final String? verifiedByName;
+  final DateTime? weightLockedAt;
+  final DateTime? confirmedAt;
+  final String? confirmedByName;
   final DateTime? estimatedCompletionAt;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -49,7 +59,13 @@ class Order {
   bool get isCompleted => status == 'completed';
   bool get isActive => !isCompleted;
   bool get hasWeight => weightKg > 0;
-  bool get isPaid => paymentStatus == 'paid';
+  bool get isPaid => paymentStatus == 'verified' || paymentStatus == 'paid';
+  bool get isPaymentPending => paymentStatus == 'paid_pending';
+  bool get isVerified => paymentStatus == 'verified' || paymentStatus == 'paid';
+  bool get isWeightLocked => weightLockedAt != null;
+  bool get isConfirmed => confirmedAt != null;
+  bool get isReadyOrBeyond => status == 'ready_for_pickup' || status == 'completed';
+  bool get canPay => isReadyOrBeyond && isWeightLocked && (totalPrice ?? 0) > 0;
   bool get isReadyForPickup => status == 'ready_for_pickup';
 
   String get paymentMethodLabel {
@@ -81,7 +97,17 @@ class Order {
 
   bool get isTransfer => paymentMethod == 'transfer';
 
-  String get paymentStatusLabel => isPaid ? 'Sudah Dibayar' : 'Belum Dibayar';
+  String get paymentStatusLabel {
+    switch (paymentStatus) {
+      case 'paid_pending':
+        return 'Sudah Dibayar \u2022 Menunggu Verifikasi';
+      case 'verified':
+      case 'paid':
+        return 'Lunas \u2022 Terverifikasi';
+      default:
+        return 'Belum Dibayar';
+    }
+  }
 
   String get serviceName => service?.name ?? '-';
 
@@ -99,6 +125,11 @@ class Order {
       paymentChannel: json['payment_channel'] as String?,
       paymentStatus: json['payment_status'] as String? ?? 'unpaid',
       paidAt: _parseDate(json['paid_at']),
+      verifiedAt: _parseDate(json['verified_at']),
+      verifiedByName: (json['verified_by'] is Map) ? (json['verified_by']['name'] as String?) : null,
+      weightLockedAt: _parseDate(json['weight_locked_at']),
+      confirmedAt: _parseDate(json['confirmed_at']),
+      confirmedByName: (json['confirmed_by'] is Map) ? (json['confirmed_by']['name'] as String?) : null,
       estimatedCompletionAt: _parseDate(json['estimated_completion_at']),
       createdAt: _parseDate(json['created_at']),
       updatedAt: _parseDate(json['updated_at']),

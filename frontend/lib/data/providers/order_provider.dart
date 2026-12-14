@@ -123,6 +123,22 @@ class CustomerOrderProvider extends ChangeNotifier {
     }
   }
 
+  Future<bool> markPaid(int orderId) async {
+    try {
+      final updated = await _repository.markPaid(orderId);
+      _selectedOrder = updated;
+      _trackingById[orderId] = TrackingData(order: updated, timeline: _trackingById[orderId]?.timeline ?? []);
+      final idx = _orders.indexWhere((o) => o.id == updated.id);
+      if (idx != -1) _orders[idx] = updated;
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _error = readableError(e);
+      notifyListeners();
+      return false;
+    }
+  }
+
   void clearError() {
     _error = null;
     notifyListeners();

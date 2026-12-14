@@ -96,7 +96,7 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
         const SizedBox(height: 16),
         _paymentCard(order),
         const SizedBox(height: 16),
-        if (canEdit) ...[
+        if (!order.isCompleted) ...[
           _advanceCard(order),
           const SizedBox(height: 16),
         ],
@@ -124,12 +124,35 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
           ),
           const SizedBox(height: 16),
         ],
-        if (canEdit)
-          OutlinedButton.icon(
-            onPressed: () => _openEditDialog(order),
-            icon: const Icon(Icons.edit_rounded, size: 18),
-            label: const Text('Edit Info Pesanan'),
+        if (canEdit && order.status == 'order_received' && !order.isConfirmed) ...[
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _openEditDialog(order),
+                  icon: const Icon(Icons.edit_rounded, size: 18),
+                  label: const Text('Edit Info Pesanan'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: () => _confirmOrder(order),
+                  icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+                  label: const Text('Konfirmasi Pesanan'),
+                ),
+              ),
+            ],
           ),
+        ] else if (canEdit && order.status == 'order_received' && order.isConfirmed) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: AppColors.success.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(10)),
+            child: const Text('Pesanan sudah dikonfirmasi. Info pesanan tidak dapat diedit lagi.',
+                style: TextStyle(fontSize: 12, color: AppColors.success)),
+          ),
+        ],
       ],
     );
   }
@@ -176,8 +199,8 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
           _metaRow('Telepon', order.user?.phone ?? '-'),
           _metaRow('Layanan', order.serviceName),
           _metaRow('Berat', order.hasWeight ? AppFormatters.formatWeight(order.weightKg) : 'Belum Diisi'),
-          _metaRow('Total', order.totalPrice != null ? AppFormatters.formatCurrency(order.totalPrice!) : '-'),
-          _metaRow('Metode Pembayaran', order.isPaid ? order.paymentMethodLabel : (order.paymentMethod == null ? '-' : order.paymentMethodLabel)),
+          _metaRow('Total', (order.isWeightLocked && order.totalPrice != null) ? AppFormatters.formatCurrency(order.totalPrice!) : '-'),
+          _metaRow('Metode Pembayaran', order.isReadyOrBeyond ? order.paymentMethodLabel : '-'),
           _metaRow('Status Pembayaran', order.paymentStatusLabel),
           _metaRow('Dibuat', AppFormatters.formatDateTime(order.createdAt)),
           _metaRow('Estimasi Selesai', AppFormatters.formatDateTime(order.estimatedCompletionAt)),
@@ -209,6 +232,7 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
 
   Widget _weightCard(Order order) {
     final hasWeight = order.hasWeight;
+    final locked = order.isWeightLocked;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -221,38 +245,45 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
         children: [
           Row(
             children: [
-              const Icon(Icons.scale_rounded, color: AppColors.primary),
+              Icon(locked ? Icons.lock_rounded : Icons.scale_rounded, color: locked ? AppColors.success : AppColors.primary),
               const SizedBox(width: 8),
               const Expanded(
                 child: Text('Berat Cucian',
                     style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
               ),
-              if (hasWeight)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AppColors.success.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Text('Sudah Diisi',
-                      style: TextStyle(fontSize: 11, color: AppColors.success, fontWeight: FontWeight.w600)),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: (locked ? AppColors.success : AppColors.warning).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(20),
                 ),
+                child: Text(locked ? 'Berat terkunci' : 'Belum diisi',
+                    style: TextStyle(fontSize: 11, color: locked ? AppColors.success : AppColors.warning, fontWeight: FontWeight.w600)),
+              ),
             ],
           ),
           const SizedBox(height: 8),
           Text(
             hasWeight
-                ? 'Berat tercatat ${AppFormatters.formatWeight(order.weightKg)} â€¢ Total ${AppFormatters.formatCurrency(order.totalPrice ?? 0)}'
+                ? 'Berat tercatat ${AppFormatters.formatWeight(order.weightKg)} \u2022 Total ${AppFormatters.formatCurrency(order.totalPrice ?? 0)}'
                 : 'Berat cucian belum diinput. Gunakan aksi terpisah ini setelah pesanan diterima.',
             style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
           ),
-          if (!order.isCompleted) ...[
+          if (!locked && !order.isCompleted && order.isConfirmed) ...[
             const SizedBox(height: 12),
             ElevatedButton.icon(
               onPressed: () => _openWeightDialog(order),
               icon: const Icon(Icons.edit_rounded, size: 18),
               label: Text(hasWeight ? 'Ubah Berat' : 'Input Berat Cucian'),
             ),
+          ] else if (!order.isConfirmed && !order.isCompleted) ...[
+            const SizedBox(height: 8),
+            const Text('Konfirmasi pesanan terlebih dahulu sebelum mengisi berat.',
+                style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+          ] else if (locked) ...[
+            const SizedBox(height: 8),
+            const Text('Berat tidak dapat diubah lagi setelah dikunci.',
+                style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
           ],
         ],
       ),
@@ -260,7 +291,20 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
   }
 
   Widget _paymentCard(Order order) {
-    final isPaid = order.isPaid;
+    final isVerified = order.isVerified;
+    final isPending = order.isPaymentPending;
+    final Color statusColor = isVerified ? AppColors.success : (isPending ? const Color(0xFF2563EB) : AppColors.warning);
+    final IconData statusIcon = isVerified ? Icons.verified_rounded : (isPending ? Icons.hourglass_top_rounded : Icons.payments_rounded);
+    final bool canShowPayActions = order.isReadyOrBeyond;
+    final String helper = !canShowPayActions
+        ? 'Menunggu pesanan Siap Diambil.'
+        : (isVerified
+            ? 'Pembayaran terverifikasi dan sudah masuk pendapatan.'
+            : (isPending
+                ? 'Customer sudah membayar. Pendapatan masuk setelah Anda memverifikasi.'
+                : 'Menunggu customer melakukan pembayaran.'));
+    final bool canVerify = canShowPayActions && (isPending || (!isVerified && order.paymentMethod == 'cash'));
+
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -272,62 +316,73 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Icon(Icons.payments_rounded, color: isPaid ? AppColors.success : AppColors.warning),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: Text('Pembayaran',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+              Flexible(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(statusIcon, color: statusColor),
+                    const SizedBox(width: 8),
+                    const Flexible(
+                      child: Text('Pembayaran',
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                    ),
+                  ],
+                ),
               ),
+              const SizedBox(width: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
-                  color: (isPaid ? AppColors.success : AppColors.warning).withValues(alpha: 0.12),
+                  color: statusColor.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
-                  isPaid ? 'Sudah Dibayar' : 'Belum Dibayar',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: isPaid ? AppColors.success : AppColors.warning,
-                  ),
+                  isVerified ? 'Lunas' : (isPending ? 'Menunggu Verifikasi' : 'Belum Dibayar'),
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: statusColor),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 10),
-          _metaRow('Metode', order.paymentMethodLabel),
-          _metaRow('Total', order.totalPrice != null ? AppFormatters.formatCurrency(order.totalPrice!) : '-'),
+          _metaRow('Metode', canShowPayActions ? order.paymentMethodLabel : '-'),
+          _metaRow('Total', (order.isWeightLocked && order.totalPrice != null) ? AppFormatters.formatCurrency(order.totalPrice!) : '-'),
           if (order.paidAt != null) _metaRow('Dibayar Pada', AppFormatters.formatDateTime(order.paidAt)),
-          if (!isPaid) ...[
-            const SizedBox(height: 8),
-            const Text(
-              'Pendapatan baru masuk setelah admin mengonfirmasi pembayaran lunas.',
-              style: TextStyle(fontSize: 12, color: AppColors.textMuted),
-            ),
+          if (order.verifiedAt != null) _metaRow('Diverifikasi Pada', AppFormatters.formatDateTime(order.verifiedAt)),
+          if (order.verifiedByName != null) _metaRow('Diverifikasi Oleh', order.verifiedByName!),
+          const SizedBox(height: 8),
+          Text(helper, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+          if (canShowPayActions && !isVerified) ...[
             const SizedBox(height: 10),
-            ElevatedButton.icon(
-              onPressed: order.paymentMethod == null || !order.hasWeight
-                  ? null
-                  : () => _confirmMarkPaid(order),
-              icon: const Icon(Icons.verified_rounded, size: 18),
-              label: const Text('Konfirmasi Sudah Dibayar'),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: (!canVerify || order.paymentMethod == null || !order.isWeightLocked)
+                    ? null
+                    : () => _confirmMarkPaid(order),
+                icon: const Icon(Icons.verified_rounded, size: 18),
+                label: const Text('Verifikasi Pembayaran', maxLines: 2, overflow: TextOverflow.ellipsis),
+              ),
             ),
             if (order.paymentMethod == null)
               const Padding(
                 padding: EdgeInsets.only(top: 6),
-                child: Text(
-                  'Pelanggan belum memilih metode pembayaran.',
-                  style: TextStyle(fontSize: 11, color: AppColors.textMuted),
-                ),
+                child: Text('Pelanggan belum memilih metode pembayaran.',
+                    style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
+              ),
+            if (order.paymentMethod != null && !isPending && order.paymentMethod != 'cash')
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Text('Menunggu customer menekan "Saya Sudah Bayar" terlebih dahulu.',
+                    style: TextStyle(fontSize: 11, color: AppColors.textMuted)),
               ),
           ],
         ],
       ),
     );
   }
-
   Widget _whatsappCard(Order order) {
     final phone = order.user?.phone ?? '';
     return Container(
@@ -377,12 +432,29 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
   /// Primary action: choose a forward-only status with optional notes.
   Widget _advanceCard(Order order) {
     final forward = OrderStages.forwardFrom(order.status);
+    final isReceived = order.status == 'order_received';
+    final blockedByConfirm = !order.isConfirmed;
+    final blockedByWeight = !order.isWeightLocked;
+    final blocked = blockedByConfirm || blockedByWeight;
+    final inconsistent = !isReceived && blocked; // data tidak konsisten (seharusnya sudah dibackfill)
+
+    String guidance;
+    if (order.isCompleted) {
+      guidance = 'Pesanan ini sudah selesai.';
+    } else if (isReceived && blocked) {
+      guidance = 'Konfirmasi pesanan dan isi berat terlebih dahulu sebelum memperbarui status.';
+    } else if (inconsistent) {
+      guidance = 'Data pesanan belum konsisten (konfirmasi/berat terkunci belum tercatat). Jalankan backfill/migrasi data, lalu muat ulang.';
+    } else {
+      guidance = 'Status hanya boleh maju ke tahap berikutnya sesuai alur laundry.';
+    }
+
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
+        border: Border.all(color: inconsistent ? AppColors.error.withValues(alpha: 0.4) : AppColors.primary.withValues(alpha: 0.3)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -391,47 +463,61 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
           const SizedBox(height: 4),
           Text(
-            forward.isEmpty
-                ? 'Pesanan ini sudah selesai.'
-                : 'Status hanya boleh maju ke tahap berikutnya sesuai alur laundry.',
-            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            guidance,
+            style: TextStyle(fontSize: 12, color: inconsistent ? AppColors.error : AppColors.textSecondary),
           ),
+          if (inconsistent) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Status: ${order.statusLabel} • Konfirmasi: ${order.isConfirmed ? "ada" : "belum"} • Berat terkunci: ${order.isWeightLocked ? "ya" : "belum"}',
+              style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+            ),
+          ],
           const SizedBox(height: 10),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
               for (final stage in forward)
-                OutlinedButton(
-                  onPressed: () => _confirmUpdateStatus(order, stage),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    minimumSize: Size.zero,
-                    backgroundColor: stage == 'completed'
-                        ? AppColors.success.withValues(alpha: 0.1)
-                        : AppColors.primary.withValues(alpha: 0.06),
-                    side: BorderSide(
-                      color: stage == 'completed'
-                          ? AppColors.success.withValues(alpha: 0.4)
-                          : AppColors.primary.withValues(alpha: 0.3),
+                Builder(builder: (context) {
+                  final isCompleteStage = stage == 'completed';
+                  final needsVerified = isCompleteStage && !order.isVerified;
+                  final disabled = blocked || needsVerified;
+                  final label = stage == 'ready_for_pickup'
+                      ? 'Siap Diambil'
+                      : (stage == 'washing'
+                          ? 'Dicuci'
+                          : (stage == 'drying'
+                              ? 'Dijemur'
+                              : (stage == 'ironing' ? 'Disetrika' : 'Selesai')));
+                  return OutlinedButton(
+                    onPressed: disabled ? null : () => _confirmUpdateStatus(order, stage),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.primary,
+                      side: BorderSide(color: disabled ? AppColors.border : AppColors.primary),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),
-                  ),
-                  child: Text(
-                    OrderStages.labelOf(stage),
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: stage == 'completed' ? AppColors.success : AppColors.primaryDark,
-                    ),
-                  ),
-                ),
+                    child: Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                  );
+                }),
+              if (forward.isEmpty)
+                const Text('-', style: TextStyle(color: AppColors.textMuted)),
             ],
           ),
+          if (forward.contains('completed') && !order.isVerified && !blocked) ...[
+            const SizedBox(height: 8),
+            Text(
+              order.isPaymentPending
+                  ? 'Customer sudah membayar. Verifikasi pembayaran terlebih dahulu sebelum menyelesaikan pesanan.'
+                  : 'Selesai dapat dipilih setelah pembayaran diverifikasi. Menunggu customer membayar.',
+              style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+            ),
+          ],
         ],
       ),
     );
   }
-
   Widget _sectionTitle(String text) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -518,7 +604,7 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
                 Text(detail.itemName,
                     style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                 Text(
-                  '${AppFormatters.formatWeight(detail.weightKg)} â€¢ ${AppFormatters.formatCurrency(detail.pricePerKg)}/kg',
+                  '${AppFormatters.formatWeight(detail.weightKg)} \u2022 ${AppFormatters.formatCurrency(detail.pricePerKg)}/kg',
                   style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
                 ),
               ],
@@ -535,7 +621,7 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
 
   Future<void> _openWeightDialog(Order order) async {
     final controller = TextEditingController(
-      text: order.hasWeight ? order.weightKg.toStringAsFixed(order.weightKg % 1 == 0 ? 0 : 2) : '',
+      text: order.hasWeight ? order.weightKg.toStringAsFixed(0) : '',
     );
     final confirmed = await showDialog<bool>(
       context: context,
@@ -547,62 +633,113 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Berat diinput terpisah setelah pesanan dibuat. Total pembayaran akan dihitung otomatis.',
+              'Berat diinput terpisah setelah pesanan dibuat. Total dihitung otomatis (berat x harga layanan).',
               style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 12),
             AppTextField(
               controller: controller,
               label: 'Berat (kg)',
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              hint: 'Contoh: 3.5',
+              keyboardType: TextInputType.number,
+              hint: 'Contoh: 3',
             ),
           ],
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Simpan')),
+          ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Lanjut')),
         ],
       ),
     );
 
     if (confirmed != true || !mounted) return;
     final weight = double.tryParse(controller.text.replaceAll(',', '.').trim());
-    if (weight == null || weight < 0.5 || weight > 50) {
-      showAppSnackBar(context, message: 'Berat harus antara 0.5 dan 50 kg.');
+    if (weight == null || weight < 1 || weight > 50 || weight % 1 != 0) {
+      showAppSnackBar(context, message: 'Berat harus bilangan bulat antara 1 dan 50 kg.');
       return;
     }
+    final total = weight * (order.service?.pricePerKg ?? 0);
+
+    final step1 = await ConfirmDialog.show(
+      context,
+      title: 'Konfirmasi Berat',
+      message: 'Berat: ${AppFormatters.formatWeight(weight)}\nTotal: ${AppFormatters.formatCurrency(total)}',
+      confirmLabel: 'Lanjut',
+      cancelLabel: 'Batal',
+    );
+    if (!step1 || !mounted) return;
+
+    final step2 = await ConfirmDialog.show(
+      context,
+      title: 'Kunci Berat',
+      message: 'Berat tidak dapat diubah lagi setelah dikonfirmasi. Yakin berat ${AppFormatters.formatWeight(weight)} sudah benar?',
+      confirmLabel: 'Ya, Kunci Berat',
+      cancelLabel: 'Periksa Lagi',
+    );
+    if (!step2 || !mounted) return;
 
     final ok = await context.read<AdminProvider>().inputWeight(order.id, weight);
     if (!mounted) return;
     showAppSnackBar(
       context,
       message: ok
-          ? 'Berat cucian berhasil disimpan.'
+          ? 'Berat cucian berhasil dikunci.'
           : context.read<AdminProvider>().error ?? 'Gagal menyimpan berat.',
     );
     if (ok) _load();
   }
 
-  Future<void> _confirmMarkPaid(Order order) async {
+  Future<void> _confirmOrder(Order order) async {
     final confirmed = await ConfirmDialog.show(
       context,
-      title: 'Konfirmasi Pembayaran',
-      message:
-          'Tandai pesanan ${order.orderNumber} sebagai sudah dibayar (${order.paymentMethodLabel}) '
-          'sebesar ${order.totalPrice != null ? AppFormatters.formatCurrency(order.totalPrice!) : '-'}?\n\n'
-          'Pendapatan akan masuk ke laporan admin setelah dikonfirmasi.',
-      confirmLabel: 'Ya, Sudah Dibayar',
+      title: 'Konfirmasi Pesanan',
+      message: 'Layanan: ${order.serviceName}.\n\nSetelah dikonfirmasi, info pesanan tidak dapat diedit lagi.',
+      confirmLabel: 'Ya, Konfirmasi',
+      cancelLabel: 'Periksa Lagi',
     );
     if (!confirmed || !mounted) return;
-
-    final ok = await context.read<AdminProvider>().updatePaymentStatus(order.id, 'paid');
+    final ok = await context.read<AdminProvider>().confirmOrder(order.id);
     if (!mounted) return;
     showAppSnackBar(
       context,
       message: ok
-          ? 'Pembayaran berhasil dikonfirmasi.'
-          : context.read<AdminProvider>().error ?? 'Gagal mengonfirmasi pembayaran.',
+          ? 'Pesanan berhasil dikonfirmasi.'
+          : context.read<AdminProvider>().error ?? 'Gagal mengonfirmasi pesanan.',
+    );
+    if (ok) _load();
+  }
+
+  Future<void> _confirmMarkPaid(Order order) async {
+    final step1 = await ConfirmDialog.show(
+      context,
+      title: 'Konfirmasi Pembayaran',
+      message:
+          'Ringkasan verifikasi:\n'
+          'Metode: ${order.paymentMethodLabel}\n'
+          'Total: ${order.totalPrice != null ? AppFormatters.formatCurrency(order.totalPrice!) : '-'}',
+      confirmLabel: 'Lanjut',
+      cancelLabel: 'Batal',
+    );
+    if (!step1 || !mounted) return;
+
+    final step2 = await ConfirmDialog.show(
+      context,
+      title: 'Verifikasi Final',
+      message:
+          'Pastikan dana sudah benar-benar diterima. '
+          'Pembayaran yang sudah diverifikasi tidak dapat dibatalkan. Verifikasi sekarang?',
+      confirmLabel: 'Ya, Verifikasi',
+      cancelLabel: 'Periksa Lagi',
+    );
+    if (!step2 || !mounted) return;
+
+    final ok = await context.read<AdminProvider>().updatePaymentStatus(order.id, 'verified');
+    if (!mounted) return;
+    showAppSnackBar(
+      context,
+      message: ok
+          ? 'Pembayaran berhasil diverifikasi.'
+          : context.read<AdminProvider>().error ?? 'Gagal memverifikasi pembayaran.',
     );
     if (ok) _load();
   }
@@ -613,12 +750,19 @@ class _AdminOrderDetailScreenState extends State<AdminOrderDetailScreen> {
     if (phone.startsWith('0')) phone = '62${phone.substring(1)}';
 
     final total = order.totalPrice != null ? AppFormatters.formatCurrency(order.totalPrice!) : '-';
-    final paymentLink = 'http://localhost:8000/pay/${order.id}';
-    final message = 'Halo ${order.user?.name ?? "Pelanggan"},\n\n'
-        'Pesanan laundry Anda dengan nomor *${order.orderNumber}* sudah *Siap Diambil*.\n\n'
+    final link = await context.read<AdminProvider>().createPaymentLink(order.id);
+    if (!mounted) return;
+    if (link == null || link.isEmpty) {
+      showAppSnackBar(context, message: context.read<AdminProvider>().error ?? 'Gagal membuat link pembayaran.');
+      return;
+    }
+
+    final message = 'Halo ${order.user?.name ?? "Pelanggan"},\n'
+        'Pesanan laundry Anda dengan nomor *${order.orderNumber}* sudah *Siap Diambil*.\n'
         'Total pembayaran: *$total*\n'
-        'Metode pembayaran: Cash / Transfer\n\n'
-        'Silakan pilih metode pembayaran melalui tautan berikut:\n$paymentLink\n\n'
+        'Metode pembayaran: Cash / Transfer\n'
+        'Silakan pilih metode pembayaran melalui tautan berikut:\n'
+        '$link\n'
         'Terima kasih telah menggunakan Umbahno.';
 
     final uri = Uri.parse('https://wa.me/$phone?text=${Uri.encodeComponent(message)}');

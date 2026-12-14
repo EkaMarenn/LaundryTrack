@@ -16,6 +16,7 @@ Route::prefix('v1')->group(function () {
     Route::post('/login', [AuthController::class, 'login']);
 
     Route::get('/services', [ServiceController::class, 'index']);
+    Route::post('/pay-links/{token}/exchange', [\App\Http\Controllers\Api\PaymentLinkController::class, 'exchange'])->middleware('throttle:10,1');
 
     Route::middleware('auth:sanctum')->group(function () {
         // Auth
@@ -33,6 +34,7 @@ Route::prefix('v1')->group(function () {
             Route::get('/orders/{order}', [OrderController::class, 'show']);
             Route::get('/orders/{order}/tracking', [OrderController::class, 'tracking']);
             Route::put('/orders/{order}/payment-method', [OrderController::class, 'setPaymentMethod']);
+            Route::post('/orders/{order}/mark-paid', [OrderController::class, 'markPaid']);
         });
 
         // Admin routes
@@ -47,9 +49,11 @@ Route::prefix('v1')->group(function () {
             Route::post('/orders', [AdminOrderController::class, 'store']);
             Route::get('/orders/{order}', [AdminOrderController::class, 'show']);
             Route::put('/orders/{order}', [AdminOrderController::class, 'update']);
+            Route::post('/orders/{order}/confirm', [AdminOrderController::class, 'confirm']);
             Route::put('/orders/{order}/status', [AdminOrderController::class, 'updateStatus']);
             Route::put('/orders/{order}/weight', [AdminOrderController::class, 'inputWeight']);
             Route::put('/orders/{order}/payment-status', [AdminOrderController::class, 'updatePaymentStatus']);
+            Route::post('/orders/{order}/payment-link', [AdminOrderController::class, 'paymentLink']);
 
             // Services
             Route::get('/services', [AdminServiceController::class, 'index']);

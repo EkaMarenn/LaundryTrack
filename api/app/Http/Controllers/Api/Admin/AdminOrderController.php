@@ -143,11 +143,11 @@ class AdminOrderController extends Controller
      */
     public function inputWeight(InputWeightRequest $request, Order $order): JsonResponse
     {
-        $this->orderService->inputWeight($order, (float) $request->validated('weight_kg'));
+        $this->orderService->inputWeight($order, (float) $request->validated('weight_kg'), $request->user(), true);
 
         $order->refresh()->load(['user', 'service', 'details', 'statusHistories.changedBy']);
 
-        return $this->success(new OrderResource($order), 'Berat cucian berhasil disimpan dan total diperbarui.');
+        return $this->success(new OrderResource($order), 'Berat cucian berhasil dikunci dan total diperbarui.');
     }
 
     /**
@@ -163,23 +163,77 @@ class AdminOrderController extends Controller
     }
 
     /**
-     * Admin confirms or resets payment status.
+     * Admin verifies payment (2-step confirm on client). No manual reset to unpaid after verified.
      */
     public function updatePaymentStatus(UpdatePaymentStatusRequest $request, Order $order): JsonResponse
     {
         $status = $request->validated('payment_status');
 
-        if ($status === 'paid') {
-            $this->orderService->confirmPayment($order);
-            $message = 'Pembayaran berhasil dikonfirmasi.';
-        } else {
-            $order->update(['payment_status' => 'unpaid', 'paid_at' => null]);
+        if ($status === 'verified' || $status === 'paid') {
+            $this->orderService->verifyPayment($order, $request->user());
+            $message = 'Pembayaran berhasil diverifikasi.';
+        } elseif ($status === 'unpaid') {
+            if ($order->payment_status === \App\Models\Order::PAYMENT_VERIFIED) {
+                return $this->error('Pembayaran yang sudah diverifikasi tidak dapat dibatalkan.', 409);
+            }
+            $order->update(['payment_status' => \App\Models\Order::PAYMENT_UNPAID, 'paid_at' => null, 'verified_at' => null, 'verified_by' => null]);
             $message = 'Status pembayaran diubah menjadi belum dibayar.';
+        } else {
+            return $this->error('Transisi status pembayaran tidak valid.', 422);
         }
 
-        $order->refresh()->load(['user', 'service', 'details', 'statusHistories.changedBy']);
+        $order->refresh()->load(['user', 'service', 'details', 'statusHistories.changedBy', 'verifiedBy', 'weightLockedBy']);
 
         return $this->success(new OrderResource($order), $message);
+    }
+
+    /**
+     * Confirm order info (after this, edit is locked).
+     */
+    public function confirm(Request $request, Order $order): JsonResponse
+    {
+        $this->orderService->confirmOrder($order, $request->user());
+        $order->refresh()->load(['user', 'service', 'details', 'statusHistories.changedBy', 'verifiedBy', 'weightLockedBy', 'confirmedBy']);
+        return $this->success(new OrderResource($order), 'Pesanan berhasil dikonfirmasi.');
+    }
+
+    /**
+     * Generate/return a magic payment link for the order (for WhatsApp).
+     */
+    public function paymentLink(Request $request, Order $order): JsonResponse
+    {
+        if (!$order->isReadyOrBeyond()) {
+            return $this->error('Link pembayaran hanya dapat dibuat setelah pesanan Siap Diambil.', 409);
+        }
+        if ($order->weight_locked_at === null || $order->total_price === null || (float)$order->total_price <= 0) {
+            return $this->error('Berat/total pesanan belum valid untuk pembayaran.', 409);
+        }
+        // generate fresh token if missing/expired
+        if (empty($order->payment_token_hash) || !$order->payment_token_expires_at || $order->payment_token_expires_at->isPast()) {
+            $plain = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+            $order->update([
+                'payment_token_hash' => hash('sha256', $plain),
+                'payment_token_expires_at' => now()->addHours(48),
+                'payment_token_used_at' => null,
+            ]);
+        } else {
+            // we cannot recover plain token; regenerate
+            $plain = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+            $order->update([
+                'payment_token_hash' => hash('sha256', $plain),
+                'payment_token_expires_at' => now()->addHours(48),
+                'payment_token_used_at' => null,
+            ]);
+        }
+
+        $base = rtrim((string) config('app.frontend_url', env('APP_BASE_URL', 'http://localhost:8080')), '/');
+        $url = $base . '/p/' . $plain;
+        $order->refresh();
+
+        return $this->success([
+            'url' => $url,
+            'expires_at' => $order->payment_token_expires_at?->toIso8601String(),
+        ], 'Link pembayaran dibuat.');
     }
 
     /**
@@ -195,12 +249,27 @@ class AdminOrderController extends Controller
         }
 
         if ($request->filled('search')) {
-            $search = $request->query('search');
-            $query->where(function ($q) use ($search) {
-                $q->where('order_number', 'like', "%{$search}%")
-                    ->orWhereHas('user', fn ($u) => $u->where('name', 'like', "%{$search}%"))
-                    ->orWhereHas('user', fn ($u) => $u->where('email', 'like', "%{$search}%"));
-            });
+            $search = trim((string) $request->query('search'));
+            if ($search !== '') {
+                $query->where(function ($q) use ($search) {
+                    $q->where('order_number', 'like', "%{$search}%")
+                        ->orWhereHas('user', fn ($u) => $u->where('name', 'like', "%{$search}%"))
+                        ->orWhereHas('user', fn ($u) => $u->where('email', 'like', "%{$search}%"));
+                });
+            }
+        }
+
+        // service filter (single or multi) - ANDed with other filters
+        if ($request->filled('service_ids')) {
+            $ids = $request->query('service_ids');
+            if (is_string($ids)) {
+                $ids = array_filter(explode(',', $ids));
+            }
+            if (is_array($ids) && count($ids) > 0) {
+                $query->whereIn('service_id', array_map('intval', $ids));
+            }
+        } elseif ($request->filled('service_id')) {
+            $query->where('service_id', (int) $request->query('service_id'));
         }
 
         if ($request->filled('date')) {

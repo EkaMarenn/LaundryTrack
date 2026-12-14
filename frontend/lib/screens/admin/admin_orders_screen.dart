@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../config/app_colors.dart';
 import '../../data/models/order.dart';
 import '../../data/providers/admin_provider.dart';
+import '../../data/providers/service_provider.dart';
 import '../../utils/csv_download.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/loading_state.dart';
@@ -28,7 +29,8 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
   String? _status;
   String? _dateFrom;
   String? _dateTo;
-  String _paymentStatus = '__all__';
+  String _paymentStatus = '__all__'; // __all__ | unpaid | paid_pending | verified
+  int? _serviceId;
   int _exportYear = 0;
   String _search = '';
   bool _exporting = false;
@@ -36,7 +38,12 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _load();
+      // load services for filter dropdown (from DB via API)
+      final sp = context.read<ServiceProvider>();
+      if (sp.services.isEmpty) sp.fetchAll();
+    });
   }
 
   @override
@@ -53,6 +60,7 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
       dateFrom: _dateFrom,
       dateTo: _dateTo,
       paymentStatus: _paymentStatus == '__all__' ? null : _paymentStatus,
+      serviceId: _serviceId,
     );
   }
 
@@ -76,11 +84,14 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
   }
 
   void _clearFilters() {
+    _searchController.clear();
     setState(() {
       _status = null;
+      _search = '';
       _dateFrom = null;
       _dateTo = null;
       _paymentStatus = '__all__';
+      _serviceId = null;
     });
     _load();
   }
@@ -176,11 +187,6 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
             icon: const Icon(Icons.refresh_rounded),
             tooltip: 'Segarkan Daftar',
           ),
-          IconButton(
-            onPressed: _clearFilters,
-            icon: const Icon(Icons.filter_alt_off_rounded),
-            tooltip: 'Hapus Filter',
-          ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
@@ -213,81 +219,123 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
               ),
             ),
           ),
-          SizedBox(
-            height: 44,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              scrollDirection: Axis.horizontal,
-              itemCount: _statusFilters.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                final (value, label) = _statusFilters[index];
-                final selected = _status == value;
-                return ChoiceChip(
-                  label: Text(label),
-                  selected: selected,
-                  onSelected: (_) {
-                    setState(() => _status = value);
-                    _load();
-                  },
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  visualDensity: VisualDensity.compact,
-                  labelPadding: const EdgeInsets.symmetric(horizontal: 4),
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                  labelStyle: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: selected ? Colors.white : AppColors.textSecondary,
-                  ),
-                  selectedColor: AppColors.primary,
-                  backgroundColor: Colors.white,
-                  side: BorderSide(color: selected ? AppColors.primary : AppColors.border),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                );
-              },
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            child: Row(
+              children: [
+                for (int index = 0; index < _statusFilters.length; index++) ...[
+                  if (index > 0) const SizedBox(width: 8),
+                  Builder(builder: (context) {
+                    final (value, label) = _statusFilters[index];
+                    final selected = _status == value;
+                    return ChoiceChip(
+                      showCheckmark: false,
+                      label: Text(label, maxLines: 1, softWrap: false, overflow: TextOverflow.visible),
+                      selected: selected,
+                      onSelected: (_) {
+                        setState(() => _status = value);
+                        _load();
+                      },
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.standard,
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      labelStyle: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: selected ? Colors.white : AppColors.textSecondary,
+                      ),
+                      selectedColor: AppColors.primary,
+                      backgroundColor: Colors.white,
+                      side: BorderSide(color: selected ? AppColors.primary : AppColors.border),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                    );
+                  }),
+                ],
+              ],
             ),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                _compactDateButton(),
-                const SizedBox(width: 6),
-                _compactPaymentButton(),
-                const SizedBox(width: 6),
-                _compactExportButton(provider),
-              ],
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                alignment: WrapAlignment.end,
+                children: [
+                  _compactDateButton(),
+                  _compactServiceButton(),
+                  _compactPaymentButton(),
+                  _compactExportButton(provider),
+                ],
+              ),
             ),
           ),
-          if (_dateFrom != null || _dateTo != null || _paymentStatus != '__all__')
+          if (_dateFrom != null || _dateTo != null || _paymentStatus != '__all__' || _serviceId != null || _search.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  if (_dateFrom != null || _dateTo != null)
-                    Chip(
-                      label: Text(_dateFilterLabel),
-                      onDeleted: () {
-                        setState(() {
-                          _dateFrom = null;
-                          _dateTo = null;
-                        });
-                        _load();
-                      },
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+              child: Center(
+                child: Wrap(
+                  alignment: WrapAlignment.center,
+                  runAlignment: WrapAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    if (_search.isNotEmpty)
+                      _activeFilterChip(
+                        label: 'Cari: $_search',
+                        onDeleted: () {
+                          _searchController.clear();
+                          setState(() => _search = '');
+                          _load();
+                        },
+                      ),
+                    if (_dateFrom != null || _dateTo != null)
+                      _activeFilterChip(
+                        label: _dateFilterLabel,
+                        onDeleted: () {
+                          setState(() { _dateFrom = null; _dateTo = null; });
+                          _load();
+                        },
+                      ),
+                    if (_serviceId != null)
+                      Builder(builder: (context) {
+                        final services = context.watch<ServiceProvider>().services;
+                        final name = services.where((s) => s.id == _serviceId).map((s) => s.name).firstOrNull ?? 'Layanan';
+                        return _activeFilterChip(
+                          label: name,
+                          onDeleted: () {
+                            setState(() => _serviceId = null);
+                            _load();
+                          },
+                        );
+                      }),
+                    if (_paymentStatus != '__all__')
+                      _activeFilterChip(
+                        label: _paymentStatusLabel(_paymentStatus),
+                        onDeleted: () {
+                          setState(() => _paymentStatus = '__all__');
+                          _load();
+                        },
+                      ),
+                    ActionChip(
+                      avatar: const Icon(Icons.close_rounded, size: 14, color: AppColors.textSecondary),
+                      label: const Text('Hapus Filter'),
+                      onPressed: _clearFilters,
+                      materialTapTargetSize: MaterialTapTargetSize.padded,
+                      visualDensity: const VisualDensity(horizontal: -2, vertical: -2),
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
+                      backgroundColor: Colors.white,
+                      side: const BorderSide(color: AppColors.border, width: 1),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                     ),
-                  if (_paymentStatus != '__all__')
-                    Chip(
-                      label: Text(_paymentStatus == 'paid' ? 'Lunas' : 'Belum Lunas'),
-                      onDeleted: () {
-                        setState(() => _paymentStatus = '__all__');
-                        _load();
-                      },
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           Expanded(
@@ -337,9 +385,22 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
     );
   }
 
+  String _paymentStatusLabel(String v) {
+    switch (v) {
+      case 'unpaid':
+        return 'Belum Dibayar';
+      case 'paid_pending':
+        return 'Menunggu Verifikasi';
+      case 'verified':
+        return 'Lunas';
+      default:
+        return 'Status Pembayaran';
+    }
+  }
+
   Widget _compactPaymentButton() {
     final active = _paymentStatus != '__all__';
-    final label = _paymentStatus == '__all__' ? 'Status Pembayaran' : (_paymentStatus == 'paid' ? 'Lunas' : 'Belum Lunas');
+    final label = _paymentStatus == '__all__' ? 'Status Pembayaran' : _paymentStatusLabel(_paymentStatus);
     return PopupMenuButton<String>(
       tooltip: 'Filter Status Pembayaran',
       onSelected: (value) {
@@ -347,9 +408,10 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
         _load();
       },
       itemBuilder: (_) => const [
-        PopupMenuItem<String>(value: '__all__', child: Text('Semua')),
-        PopupMenuItem<String>(value: 'paid', child: Text('Lunas')),
-        PopupMenuItem<String>(value: 'unpaid', child: Text('Belum Lunas')),
+        PopupMenuItem<String>(value: '__all__', child: Text('Semua Status Pembayaran')),
+        PopupMenuItem<String>(value: 'unpaid', child: Text('Belum Dibayar')),
+        PopupMenuItem<String>(value: 'paid_pending', child: Text('Menunggu Verifikasi')),
+        PopupMenuItem<String>(value: 'verified', child: Text('Lunas')),
       ],
       child: Container(
         height: 32,
@@ -373,6 +435,71 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _compactServiceButton() {
+    final services = context.watch<ServiceProvider>().services.where((s) => s.isAvailable).toList();
+    final active = _serviceId != null;
+    String label = 'Layanan';
+    if (active) {
+      final match = services.where((s) => s.id == _serviceId).toList();
+      label = match.isNotEmpty ? match.first.name : 'Layanan';
+    }
+    return PopupMenuButton<int>(
+      tooltip: 'Filter Layanan',
+      onSelected: (value) {
+        setState(() => _serviceId = value == 0 ? null : value);
+        _load();
+      },
+      itemBuilder: (_) => [
+        const PopupMenuItem<int>(value: 0, child: Text('Semua Layanan')),
+        ...services.map((s) => PopupMenuItem<int>(value: s.id, child: Text(s.name))),
+      ],
+      child: Container(
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          color: active ? AppColors.primary : Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: active ? AppColors.primary : AppColors.border),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.local_laundry_service_rounded, size: 14, color: active ? Colors.white : AppColors.textSecondary),
+            const SizedBox(width: 6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 120),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: active ? Colors.white : AppColors.textSecondary),
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(Icons.arrow_drop_down, size: 16, color: active ? Colors.white : AppColors.textSecondary),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _activeFilterChip({required String label, required VoidCallback onDeleted}) {
+    return InputChip(
+      label: Text(label, maxLines: 1, softWrap: false, overflow: TextOverflow.visible),
+      onDeleted: onDeleted,
+      deleteIcon: const Icon(Icons.close_rounded, size: 15),
+      deleteIconColor: AppColors.textSecondary,
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      visualDensity: const VisualDensity(horizontal: -2, vertical: -2),
+      labelPadding: const EdgeInsets.only(left: 4, right: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.textPrimary),
+      backgroundColor: const Color(0xFFF8FAFC),
+      side: const BorderSide(color: AppColors.border, width: 1),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     );
   }
 
@@ -459,6 +586,6 @@ class _AdminOrdersScreenState extends State<AdminOrdersScreen> {
     );
   }
 
-  bool _anyFilter() => _status != null || _dateFrom != null || _dateTo != null || _paymentStatus != '__all__';
+  bool _anyFilter() => _status != null || _search.isNotEmpty || _dateFrom != null || _dateTo != null || _paymentStatus != '__all__' || _serviceId != null;
 }
 

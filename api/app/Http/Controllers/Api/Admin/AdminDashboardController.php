@@ -32,9 +32,9 @@ class AdminDashboardController extends Controller
             ->get();
 
         // Pendapatan hari ini berdasarkan tanggal pembayaran (zona waktu Asia/Jakarta).
-        $revenueToday = (float) Order::where('payment_status', 'paid')
-            ->whereNotNull('paid_at')
-            ->whereDate('paid_at', today())
+        $revenueToday = (float) Order::where('payment_status', 'verified')
+            ->whereNotNull('verified_at')
+            ->whereDate('verified_at', today())
             ->sum('total_price');
 
         $monthNames = [1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
@@ -92,11 +92,11 @@ class AdminDashboardController extends Controller
             if ($year === null) {
                 $start = Carbon::create(2024, 1, 1)->startOfMonth();
                 $end = now()->endOfMonth();
-                $rows = Order::where('payment_status', 'paid')
-                    ->whereNotNull('paid_at')
+                $rows = Order::where('payment_status', 'verified')
+                    ->whereNotNull('verified_at')
                     ->whereMonth('paid_at', $month)
-                    ->whereDate('paid_at', '>=', $start->copy()->startOfDay()->toDateString())
-                    ->whereDate('paid_at', '<=', $end->copy()->endOfDay()->toDateString())
+                    ->whereDate('verified_at', '>=', $start->copy()->startOfDay()->toDateString())
+                    ->whereDate('verified_at', '<=', $end->copy()->endOfDay()->toDateString())
                     ->selectRaw('YEAR(paid_at) as y, SUM(total_price) as rev')
                     ->groupByRaw('YEAR(paid_at)')
                     ->get()
@@ -181,10 +181,10 @@ class AdminDashboardController extends Controller
             $xTitle = 'Januari 2024 - ' . $monthNames[(int) now()->month] . ' ' . now()->year;
         }
 
-        $rows = Order::where('payment_status', 'paid')
-            ->whereNotNull('paid_at')
-            ->whereDate('paid_at', '>=', $start->copy()->startOfDay()->toDateString())
-            ->whereDate('paid_at', '<=', $end->copy()->endOfDay()->toDateString())
+        $rows = Order::where('payment_status', 'verified')
+            ->whereNotNull('verified_at')
+            ->whereDate('verified_at', '>=', $start->copy()->startOfDay()->toDateString())
+            ->whereDate('verified_at', '<=', $end->copy()->endOfDay()->toDateString())
             ->selectRaw('YEAR(paid_at) as y, MONTH(paid_at) as m, SUM(total_price) as rev')
             ->groupByRaw('YEAR(paid_at), MONTH(paid_at)')
             ->get()
@@ -207,10 +207,10 @@ class AdminDashboardController extends Controller
 
     private function paidSum(Carbon $from, Carbon $to): float
     {
-        return (float) Order::where('payment_status', 'paid')
-            ->whereNotNull('paid_at')
-            ->whereDate('paid_at', '>=', $from->copy()->startOfDay()->toDateString())
-            ->whereDate('paid_at', '<=', $to->copy()->endOfDay()->toDateString())
+        return (float) Order::where('payment_status', 'verified')
+            ->whereNotNull('verified_at')
+            ->whereDate('verified_at', '>=', $from->copy()->startOfDay()->toDateString())
+            ->whereDate('verified_at', '<=', $to->copy()->endOfDay()->toDateString())
             ->sum('total_price');
     }
 
@@ -281,8 +281,8 @@ class AdminDashboardController extends Controller
         $allYears = $year === null || $year === '0';
         $filterYear = $allYears ? null : (int) $year;
 
-        $query = Order::where('payment_status', 'paid')
-            ->whereNotNull('paid_at')
+        $query = Order::where('payment_status', 'verified')
+            ->whereNotNull('verified_at')
             ->selectRaw('YEAR(paid_at) as year, MONTH(paid_at) as month, COUNT(*) as orders_count, SUM(total_price) as revenue');
         if ($filterYear !== null) {
             $query->whereYear('paid_at', $filterYear);

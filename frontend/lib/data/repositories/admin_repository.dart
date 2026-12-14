@@ -9,6 +9,13 @@ class AdminRepository {
 
   final ApiClient _client;
 
+  Future<Map<String, dynamic>> createPaymentLink(int orderId) async {
+    final response = await _client.guard(() => _client.dio.post(
+          '/admin/orders/$orderId/payment-link',
+        ));
+    return Map<String, dynamic>.from(response.data['data'] as Map);
+  }
+
   Future<Map<String, dynamic>> fetchDashboard() async {
     final response = await _client.guard(() => _client.dio.get('/admin/dashboard'));
     final data = response.data['data'] as Map<String, dynamic>;
@@ -78,6 +85,7 @@ class AdminRepository {
     int? month,
     int? year,
     String? paymentStatus,
+    int? serviceId,
   }) async {
     final query = <String, dynamic>{};
     if (status != null && status.isNotEmpty) query['status'] = status;
@@ -88,6 +96,7 @@ class AdminRepository {
     if (month != null) query['month'] = month;
     if (year != null) query['year'] = year;
     if (paymentStatus != null && paymentStatus.isNotEmpty) query['payment_status'] = paymentStatus;
+    if (serviceId != null) query['service_id'] = serviceId;
     query['per_page'] = 15;
 
     final response = await _client.guard(() => _client.dio.get(
@@ -107,6 +116,7 @@ class AdminRepository {
     int? month,
     int? year,
     String? paymentStatus,
+    int? serviceId,
   }) async {
     final query = <String, dynamic>{};
     if (status != null && status.isNotEmpty) query['status'] = status;
@@ -117,6 +127,7 @@ class AdminRepository {
     if (month != null) query['month'] = month;
     if (year != null) query['year'] = year;
     if (paymentStatus != null && paymentStatus.isNotEmpty) query['payment_status'] = paymentStatus;
+    if (serviceId != null) query['service_id'] = serviceId;
 
     final response = await _client.guard(() => _client.dio.get<List<int>>(
           '/admin/orders/export',
@@ -161,6 +172,13 @@ class AdminRepository {
 
   Future<Order> updateOrder(int orderId, Map<String, dynamic> data) async {
     final response = await _client.guard(() => _client.dio.put('/admin/orders/$orderId', data: data));
+    return Order.fromJson(Map<String, dynamic>.from(response.data['data'] as Map));
+  }
+
+  Future<Order> confirmOrder(int orderId) async {
+    final response = await _client.guard(() => _client.dio.post(
+          '/admin/orders/$orderId/confirm',
+        ));
     return Order.fromJson(Map<String, dynamic>.from(response.data['data'] as Map));
   }
 

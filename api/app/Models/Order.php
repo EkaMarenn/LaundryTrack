@@ -30,19 +30,32 @@ class Order extends Model
         'completed' => 'Selesai',
     ];
 
+    public const PAYMENT_UNPAID = 'unpaid';
+    public const PAYMENT_PENDING = 'paid_pending';
+    public const PAYMENT_VERIFIED = 'verified';
+
     protected $fillable = [
         'order_number',
         'user_id',
         'service_id',
         'weight_kg',
+        'weight_locked_at',
+        'weight_locked_by',
         'notes',
         'status',
+        'confirmed_at',
+        'confirmed_by',
         'estimated_completion_at',
         'total_price',
         'payment_method',
         'payment_channel',
         'payment_status',
         'paid_at',
+        'verified_at',
+        'verified_by',
+        'payment_token_hash',
+        'payment_token_expires_at',
+        'payment_token_used_at',
     ];
 
     protected function casts(): array
@@ -52,6 +65,11 @@ class Order extends Model
             'total_price' => 'float',
             'estimated_completion_at' => 'datetime',
             'paid_at' => 'datetime',
+            'verified_at' => 'datetime',
+            'weight_locked_at' => 'datetime',
+            'payment_token_expires_at' => 'datetime',
+            'payment_token_used_at' => 'datetime',
+            'confirmed_at' => 'datetime',
         ];
     }
 
@@ -73,6 +91,31 @@ class Order extends Model
     public function statusHistories(): HasMany
     {
         return $this->hasMany(OrderStatusHistory::class);
+    }
+
+    public function verifiedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'verified_by');
+    }
+
+    public function weightLockedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'weight_locked_by');
+    }
+
+    public function confirmedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'confirmed_by');
+    }
+
+    public function isConfirmed(): bool
+    {
+        return $this->confirmed_at !== null;
+    }
+
+    public function isReadyOrBeyond(): bool
+    {
+        return in_array($this->status, ['ready_for_pickup','completed'], true);
     }
 
     /**

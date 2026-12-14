@@ -59,6 +59,13 @@ class OrderRepository {
     return Order.fromJson(Map<String, dynamic>.from(response.data['data'] as Map));
   }
 
+  Future<Order> markPaid(int orderId) async {
+    final response = await _client.guard(() => _client.dio.post(
+          '/customer/orders/$orderId/mark-paid',
+        ));
+    return Order.fromJson(Map<String, dynamic>.from(response.data['data'] as Map));
+  }
+
   Future<Map<String, dynamic>> fetchSummary() async {
     final response = await _client.guard(() => _client.dio.get('/customer/orders/summary'));
     return Map<String, dynamic>.from(response.data['data'] as Map);

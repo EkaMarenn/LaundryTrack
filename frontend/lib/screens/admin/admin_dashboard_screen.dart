@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
@@ -24,20 +25,86 @@ class AdminDashboardScreen extends StatefulWidget {
   State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
 }
 
-class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
+class _AdminDashboardScreenState extends State<AdminDashboardScreen> with WidgetsBindingObserver {
   bool _exporting = false;
   int _exportYear = 0;
   bool _chartLoading = false;
   int _filterYear = DateTime.now().year;
   int _filterMonth = DateTime.now().month;
-  int? _weekInMonth = (((DateTime.now().day - 1) ~/ 7) + 1).clamp(1, 4);
+  int? _weekInMonth = (((DateTime.now().day - 1) ~/ 7) + 1).clamp(1, 4).toInt();
+  Timer? _pollTimer;
+  int _lastRevision = -1;
+  AdminProvider? _adminRef;
 
   Future<void> _load() => context.read<AdminProvider>().fetchDashboard();
 
   Future<void> _refresh() async {
     await _load();
+    await _applyChartFilter(silent: true);
     if (!mounted) return;
     showAppSnackBar(context, message: 'Data berhasil direfresh.');
+  }
+
+  void _startPolling() {
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(const Duration(seconds: 25), (_) {
+      if (!mounted) return;
+      // silent refresh (stale-while-revalidate): no full-screen loading
+      _silentReload();
+    });
+  }
+
+  Future<void> _silentReload() async {
+    if (!mounted) return;
+    try {
+      await context.read<AdminProvider>().fetchDashboard();
+      if (!mounted) return;
+      await _applyChartFilter(silent: true);
+    } catch (_) {
+      // keep stale data on screen
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _load();
+      _applyChartFilter(silent: true);
+      _adminRef = context.read<AdminProvider>();
+      _lastRevision = _adminRef!.dashboardRevision;
+      _adminRef!.addListener(_onProviderChanged);
+      _startPolling();
+    });
+  }
+
+  void _onProviderChanged() {
+    if (!mounted || _adminRef == null) return;
+    final rev = _adminRef!.dashboardRevision;
+    if (rev != _lastRevision) {
+      _lastRevision = rev;
+      _silentReload();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _silentReload();
+      _startPolling();
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive || state == AppLifecycleState.hidden) {
+      _pollTimer?.cancel();
+    }
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _adminRef?.removeListener(_onProviderChanged);
+    super.dispose();
   }
 
   Future<void> _exportYearly() async {
@@ -95,8 +162,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
-  Future<void> _applyChartFilter() async {
-    setState(() => _chartLoading = true);
+  Future<void> _applyChartFilter({bool silent = false}) async {
+    if (mounted) setState(() => _chartLoading = true);
     try {
       final res = await context.read<AdminProvider>().fetchChartRevenue(
             year: _filterYear == 0 ? null : _filterYear,
@@ -111,7 +178,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       context.read<AdminProvider>().setChartRevenue(series, xTitle);
     } catch (_) {
       if (!mounted) return;
-      showAppSnackBar(context, message: 'Gagal memuat grafik pendapatan.');
+      if (!silent) {
+        showAppSnackBar(context, message: 'Gagal memuat grafik pendapatan.');
+      }
     } finally {
       if (mounted) setState(() => _chartLoading = false);
     }
@@ -272,23 +341,29 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       final v = (e['revenue'] as num?)?.toDouble() ?? 0;
       return v > m ? v : m;
     });
+    final rawMin = data.fold<double>(double.infinity, (m, e) {
+      final v = (e['revenue'] as num?)?.toDouble() ?? 0;
+      return v < m ? v : m;
+    });
+    final effectiveMin = rawMin == double.infinity ? 0 : rawMin;
 
-    // "Nice" Y axis: interval rapi (1/2/2.5/5 x 10^n), 4-6 label, maxY dibulatkan ke atas.
-    double niceInterval(double maxVal) {
-      if (maxVal <= 0) return 25000;
-      final target = maxVal * 1.1; // ~10% headroom
+    // "Nice" Y axis: start at 100rb (or lower neat multiple if data < 100rb),
+    // interval from 1/2/2.5/5 x 10^n, 4-6 labels, no overlap.
+    double niceInterval(double range, {required double plotHeightPx}) {
+      if (range <= 0) return 50000;
+      final maxLabels = math.max(3, (plotHeightPx / 30).floor()); // ~28-32px min gap
+      final minLabels = 4;
       const steps = [1.0, 2.0, 2.5, 5.0, 10.0];
-      double best = 25000;
+      double best = 50000;
       double bestScore = double.infinity;
-      final baseMag = math.pow(10, (math.log(target / 4) / math.ln10).floor()).toDouble();
-      for (final magMul in [0.1, 1.0, 10.0, 100.0]) {
+      final baseMag = math.pow(10, (math.log(range / 4) / math.ln10).floor()).toDouble();
+      for (final magMul in [0.01, 0.1, 1.0, 10.0, 100.0]) {
         final mag = baseMag * magMul;
         for (final s in steps) {
           final interval = s * mag;
           if (interval <= 0) continue;
-          final ticks = (target / interval).ceil();
-          if (ticks < 4 || ticks > 6) continue;
-          // prefer ticks closer to 5, and prefer "cleaner" steps (5,2,2.5,1)
+          final ticks = (range / interval).ceil();
+          if (ticks < minLabels || ticks > math.max(minLabels, maxLabels)) continue;
           final score = (ticks - 5).abs().toDouble() + (s == 2.5 ? 0.1 : 0.0);
           if (score < bestScore) {
             bestScore = score;
@@ -296,28 +371,42 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           }
         }
       }
-      // fallback (wider range)
       if (bestScore == double.infinity) {
-        for (final magMul in [0.01, 0.1, 1.0, 10.0, 100.0]) {
+        for (final magMul in [0.01, 0.1, 1.0, 10.0, 100.0, 1000.0]) {
           final mag = baseMag * magMul;
           for (final s in steps) {
             final interval = s * mag;
             if (interval <= 0) continue;
-            final ticks = (target / interval).ceil();
-            if (ticks < 3 || ticks > 7) continue;
+            final ticks = (range / interval).ceil();
+            if (ticks < 3 || ticks > 8) continue;
             final score = (ticks - 5).abs().toDouble();
-            if (score < bestScore) {
-              bestScore = score;
-              best = interval;
-            }
+            if (score < bestScore) { bestScore = score; best = interval; }
           }
         }
       }
       return best;
     }
 
-    final yInterval = niceInterval(rawMax);
-    final niceMaxY = rawMax <= 0 ? yInterval * 4 : ((rawMax * 1.1) / yInterval).ceil() * yInterval;
+    // minY: 100k default; if any data below 100k, drop to neat multiple below it.
+    double minY = 100000;
+    if (effectiveMin < 100000 && data.isNotEmpty) {
+      // round down to a neat step below min
+      final rough = math.max(10000, effectiveMin);
+      final mag = math.pow(10, (math.log(rough) / math.ln10).floor()).toDouble();
+      minY = (effectiveMin / mag).floor() * mag;
+      if (minY < 0) minY = 0;
+    }
+
+    const plotHeightPx = 200.0; // SizedBox 250 minus bottom/axis space
+    final targetMax = rawMax <= 0 ? (minY + 200000) : rawMax * 1.1;
+    final range = (targetMax - minY).clamp(50000.0, double.infinity).toDouble();
+    final yInterval = niceInterval(range, plotHeightPx: plotHeightPx);
+    // keep minY at 100k baseline when possible; labels use (value-minY)%interval
+    double niceMaxY = ((math.max(rawMax, minY + yInterval) * 1.1 - minY) / yInterval).ceil() * yInterval + minY;
+    if (niceMaxY <= rawMax) niceMaxY += yInterval;
+    // ensure 4-6 labels
+    while (((niceMaxY - minY) / yInterval).round() < 4) { niceMaxY += yInterval; }
+    while (((niceMaxY - minY) / yInterval).round() > 7) { niceMaxY += yInterval; }
 
     final years = admin.yearOptions.isNotEmpty
         ? admin.yearOptions
@@ -329,7 +418,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     final now = DateTime.now();
     final maxMonth = (_filterYear != 0 && _filterYear == now.year) ? now.month : 12;
     final availableMonths = List<int>.generate(maxMonth, (i) => i + 1);
-    final currentWeek = (((now.day - 1) ~/ 7) + 1).clamp(1, 4);
+    final currentWeek = (((now.day - 1) ~/ 7) + 1).clamp(1, 4).toInt();
     final maxWeek = (_filterYear == now.year && _filterMonth == now.month) ? currentWeek : 4;
     final availableWeeks = List<int>.generate(maxWeek, (i) => i + 1);
     String xTitle;
@@ -502,7 +591,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             builder: (context, constraints) {
                               final pointWidth = 56.0;
                               final minWidth = constraints.maxWidth;
-                              final chartWidth = (data.length * pointWidth).clamp(minWidth, 5000.0);
+                              final chartWidth = (data.length * pointWidth).clamp(minWidth, 5000.0).toDouble();
                               return SingleChildScrollView(
                                 scrollDirection: Axis.horizontal,
                                 child: SizedBox(
@@ -511,7 +600,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                     LineChartData(
                                       minX: -0.4,
                                       maxX: (data.length - 1) + 0.4,
-                                      minY: 0,
+                                      minY: minY,
                                       maxY: niceMaxY,
                                       clipData: const FlClipData.none(),
                                       gridData: FlGridData(
@@ -551,27 +640,26 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                   leftTitles: AxisTitles(
                                     sideTitles: SideTitles(
                                       showTitles: true,
-                                      reservedSize: 46,
+                                      reservedSize: 52,
                                       interval: yInterval,
                                       getTitlesWidget: (value, meta) {
-                                        // Hanya label pada kelipatan interval (0 disembunyikan).
-                                        if (value < 0) return const SizedBox.shrink();
-                                        final isTick = (value % yInterval).abs() < 0.01 ||
-                                            (yInterval - (value % yInterval)).abs() < 0.01;
+                                        // Label hanya pada kelipatan interval dalam rentang [minY, niceMaxY].
+                                        if (value < minY - 0.01 || value > niceMaxY + 0.01) return const SizedBox.shrink();
+                                        final rem = ((value - minY) % yInterval).abs();
+                                        final isTick = rem < 0.01 || (yInterval - rem).abs() < 0.01;
                                         if (!isTick) return const SizedBox.shrink();
-                                        if (value == 0) return const SizedBox.shrink();
-                                        if (value > niceMaxY + 0.01) return const SizedBox.shrink();
 
                                         String label;
                                         if (value >= 1000000) {
                                           final jt = value / 1000000;
-                                          label = jt % 1 == 0 ? '${jt.toStringAsFixed(0)}jt' : '${jt.toStringAsFixed(1).replaceAll('.', ',')}jt';
-                                        } else if (value >= 1000) {
+                                          label = jt % 1 == 0
+                                              ? '${jt.toStringAsFixed(0)}jt'
+                                              : '${jt.toStringAsFixed(jt * 10 % 1 == 0 ? 1 : 1).replaceAll('.', ',')}jt';
+                                        } else {
                                           final rb = value / 1000;
                                           label = rb % 1 == 0 ? '${rb.toStringAsFixed(0)}rb' : '${rb.toStringAsFixed(1).replaceAll('.', ',')}rb';
-                                        } else {
-                                          label = value.toStringAsFixed(0);
                                         }
+                                        // reserved width enough for longest label
                                         return Padding(
                                           padding: const EdgeInsets.only(right: 10),
                                           child: Text(label,
@@ -589,11 +677,44 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                     axisNameSize: 26,
                                     sideTitles: SideTitles(
                                       showTitles: true,
-                                      reservedSize: 30,
+                                      reservedSize: 32,
                                       interval: 1,
                                       getTitlesWidget: (value, meta) {
-                                        final i = value.toInt();
-                                        if (i < 0 || i >= data.length) return const SizedBox.shrink();
+                                        // Render hanya pada indeks data integer yang valid (hindari duplikat dari margin minX/maxX).
+                                        if ((value - value.roundToDouble()).abs() > 0.001) {
+                                          return const SizedBox.shrink();
+                                        }
+                                        final i = value.round();
+                                        if (i < 0 || i > data.length - 1) return const SizedBox.shrink();
+                                        // Jangan render di luar rentang data (margin kiri/kanan).
+                                        if (value < 0 || value > data.length - 1) return const SizedBox.shrink();
+
+                                        // Interval dinamis berdasar jumlah titik agar tidak overlap.
+                                        final n = data.length;
+                                        int step;
+                                        if (n <= 7) {
+                                          step = 1; // minggu: tampilkan semua
+                                        } else if (n <= 12) {
+                                          step = 1; // tahun (12 bulan): tampilkan semua
+                                        } else if (n <= 20) {
+                                          step = 2;
+                                        } else {
+                                          step = 3; // bulan penuh (28-31): tiap 3 hari
+                                        }
+                                        final isFirst = i == 0;
+                                        final isLast = i == n - 1;
+                                        final isOnStep = i % step == 0;
+                                        if (!isFirst && !isLast && !isOnStep) {
+                                          return const SizedBox.shrink();
+                                        }
+                                        // Hindari label terakhir bertabrakan dengan label langkah sebelumnya.
+                                        if (isLast && !isOnStep && step > 1) {
+                                          final prevStepIndex = ((n - 1) ~/ step) * step;
+                                          if ((n - 1) - prevStepIndex < 2) {
+                                            return const SizedBox.shrink();
+                                          }
+                                        }
+
                                         return Padding(
                                           padding: const EdgeInsets.only(top: 8),
                                           child: Text(

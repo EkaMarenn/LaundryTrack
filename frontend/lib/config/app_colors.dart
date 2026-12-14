@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Warna tema Umbahno â€” dominasi biru muda, biru tua, dan putih.
+/// Warna tema Umbahno — dominasi biru muda, biru tua, dan putih.
 class AppColors {
   static const Color primary = Color(0xFF2563EB); // biru utama
   static const Color primaryDark = Color(0xFF1D4ED8);

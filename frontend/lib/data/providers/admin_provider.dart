@@ -20,9 +20,11 @@ class AdminProvider extends ChangeNotifier {
   List<CustomerSummary> _customers = [];
   CustomerDetail? _customerDetail;
   Order? _selectedOrder;
+  int _dashboardRevision = 0;
 
   bool get loading => _loading;
   String? get error => _error;
+  int get dashboardRevision => _dashboardRevision;
   Map<String, dynamic> get stats => _stats;
   List<Map<String, dynamic>> get chartRevenueSeries => _chartRevenueSeries;
   String get chartRevenueXTitle => _chartRevenueXTitle;
@@ -35,6 +37,10 @@ class AdminProvider extends ChangeNotifier {
 
   int stat(String key) => (_stats[key] as num?)?.toInt() ?? 0;
   double statDouble(String key) => (_stats[key] as num?)?.toDouble() ?? 0;
+
+  void markDashboardDirty() {
+    _dashboardRevision++;
+  }
 
   Future<void> fetchDashboard() async {
     _loading = true;
@@ -101,6 +107,7 @@ class AdminProvider extends ChangeNotifier {
     int? month,
     int? year,
     String? paymentStatus,
+    int? serviceId,
   }) async {
     _loading = true;
     _error = null;
@@ -115,6 +122,7 @@ class AdminProvider extends ChangeNotifier {
         month: month,
         year: year,
         paymentStatus: paymentStatus,
+        serviceId: serviceId,
       );
       _orders = page.items;
     } catch (e) {
@@ -141,11 +149,28 @@ class AdminProvider extends ChangeNotifier {
     }
   }
 
+  Future<bool> confirmOrder(int orderId) async {
+    try {
+      final order = await _repository.confirmOrder(orderId);
+      _selectedOrder = order;
+      final idx = _orders.indexWhere((o) => o.id == order.id);
+      if (idx != -1) _orders[idx] = order;
+      markDashboardDirty();
+      notifyListeners();
+      return true;
+    } catch (e) {
+      _error = readableError(e);
+      notifyListeners();
+      return false;
+    }
+  }
+
   Future<bool> updateStatus(int id, String status, {String? notes}) async {
     try {
       final updated = await _repository.updateStatus(id, status, notes: notes);
       _selectedOrder = updated;
       _replaceOrder(updated);
+      markDashboardDirty();
       notifyListeners();
       return true;
     } catch (e) {
@@ -160,6 +185,7 @@ class AdminProvider extends ChangeNotifier {
       final updated = await _repository.updateOrder(id, data);
       _selectedOrder = updated;
       _replaceOrder(updated);
+      markDashboardDirty();
       notifyListeners();
       return true;
     } catch (e) {
@@ -174,6 +200,7 @@ class AdminProvider extends ChangeNotifier {
       final updated = await _repository.inputWeight(id, weightKg);
       _selectedOrder = updated;
       _replaceOrder(updated);
+      markDashboardDirty();
       notifyListeners();
       return true;
     } catch (e) {
@@ -183,11 +210,23 @@ class AdminProvider extends ChangeNotifier {
     }
   }
 
+  Future<String?> createPaymentLink(int orderId) async {
+    try {
+      final data = await _repository.createPaymentLink(orderId);
+      return data['url'] as String?;
+    } catch (e) {
+      _error = readableError(e);
+      notifyListeners();
+      return null;
+    }
+  }
+
   Future<bool> updatePaymentStatus(int id, String paymentStatus) async {
     try {
       final updated = await _repository.updatePaymentStatus(id, paymentStatus);
       _selectedOrder = updated;
       _replaceOrder(updated);
+      markDashboardDirty();
       notifyListeners();
       return true;
     } catch (e) {
@@ -206,6 +245,7 @@ class AdminProvider extends ChangeNotifier {
     int? month,
     int? year,
     String? paymentStatus,
+    int? serviceId,
   }) async {
     try {
       return await _repository.exportOrdersCsv(
@@ -217,6 +257,7 @@ class AdminProvider extends ChangeNotifier {
         month: month,
         year: year,
         paymentStatus: paymentStatus,
+        serviceId: serviceId,
       );
     } catch (e) {
       _error = readableError(e);
@@ -241,6 +282,7 @@ class AdminProvider extends ChangeNotifier {
       );
       _orders.insert(0, order);
       _recentOrders.insert(0, order);
+      markDashboardDirty();
       notifyListeners();
       return order;
     } catch (e) {

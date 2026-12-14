@@ -55,13 +55,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
           style: TextStyle(fontWeight: FontWeight.w700, fontSize: 20),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Segarkan',
+            onPressed: () async {
+              await context.read<AuthProvider>().refresh();
+              if (mounted) setState(() => _initialized = false);
+            },
+            icon: const Icon(Icons.refresh_rounded),
+          ),
           TextButton(
             onPressed: () => setState(() => _editing = !_editing),
             child: Text(_editing ? 'Batal' : 'Edit'),
           ),
         ],
       ),
-      body: SingleChildScrollView(
+      body: RefreshIndicator(
+        color: AppColors.primary,
+        onRefresh: () async {
+          await context.read<AuthProvider>().refresh();
+          if (mounted) setState(() => _initialized = false);
+        },
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -236,6 +251,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

@@ -17,7 +17,7 @@ class UpdatePaymentStatusRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'payment_status' => ['required', 'string', 'in:paid,unpaid'],
+            'payment_status' => ['required', 'string', 'in:paid,unpaid,verified'],
         ];
     }
 
@@ -28,7 +28,7 @@ class UpdatePaymentStatusRequest extends FormRequest
     {
         return [
             'payment_status.required' => 'Status pembayaran wajib diisi.',
-            'payment_status.in' => 'Status pembayaran harus paid atau unpaid.',
+            'payment_status.in' => 'Status pembayaran tidak valid.',
         ];
     }
 }

@@ -10,6 +10,7 @@ import '../../widgets/empty_state.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/snackbar.dart';
 import '../../widgets/status_chip.dart';
+import '../../widgets/confirm_dialog.dart';
 import '../../widgets/timeline_view.dart';
 
 class OrderDetailScreen extends StatefulWidget {
@@ -462,64 +463,100 @@ class _PaymentSectionState extends State<_PaymentSection> {
     );
   }
 
+  Future<void> _markPaid(BuildContext context) async {
+    final confirmed = await ConfirmDialog.show(
+      context,
+      title: 'Konfirmasi Pembayaran',
+      message: 'Apakah Anda sudah melakukan pembayaran sebesar ${widget.order.totalPrice != null ? AppFormatters.formatCurrency(widget.order.totalPrice!) : '-'}?',
+      confirmLabel: 'Ya, Saya Sudah Bayar',
+      cancelLabel: 'Belum',
+    );
+    if (!confirmed || !context.mounted) return;
+    final ok = await context.read<CustomerOrderProvider>().markPaid(widget.order.id);
+    if (!context.mounted) return;
+    showAppSnackBar(
+      context,
+      message: ok
+          ? 'Pembayaran dilaporkan. Menunggu verifikasi admin.'
+          : context.read<CustomerOrderProvider>().error ?? 'Gagal melaporkan pembayaran.',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final order = widget.order;
-    final isPaid = order.isPaid;
+    final isVerified = order.isVerified;
+    final isPending = order.isPaymentPending;
+    final canPay = order.canPay; // ready_or_beyond + weight locked + total > 0
+    final canChooseMethod = canPay && !isVerified && !isPending && order.paymentMethod == null;
+    final canMarkPaid = canPay && !isVerified && !isPending && order.paymentMethod != null;
+
+    final Color statusColor = isVerified ? AppColors.success : (isPending ? const Color(0xFF2563EB) : AppColors.warning);
+    final String statusLabel = isVerified ? 'Lunas' : (isPending ? 'Menunggu Verifikasi' : 'Belum Dibayar');
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isPaid ? AppColors.success.withValues(alpha: 0.4) : AppColors.border,
-        ),
+        border: Border.all(color: isVerified ? AppColors.success.withValues(alpha: 0.4) : AppColors.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Icon(
-                Icons.payments_rounded,
-                color: isPaid ? AppColors.success : AppColors.warning,
-              ),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: Text(
-                  'Status Pembayaran',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              Flexible(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.payments_rounded, color: statusColor),
+                    const SizedBox(width: 8),
+                    const Flexible(child: Text('Status Pembayaran', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
+                  ],
                 ),
               ),
-              StatusChip(
-                label: isPaid ? 'Sudah Dibayar' : 'Belum Dibayar',
-                color: isPaid ? AppColors.success : AppColors.warning,
-                icon: isPaid ? Icons.check_circle_rounded : Icons.hourglass_empty_rounded,
-                small: true,
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  statusLabel,
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: statusColor),
+                ),
               ),
             ],
           ),
           const SizedBox(height: 10),
-          _paymentRow('Metode', order.paymentMethodLabel),
-          _paymentRow('Total', order.totalPrice != null ? AppFormatters.formatCurrency(order.totalPrice!) : '-'),
-          if (order.paidAt != null)
-            _paymentRow('Dibayar Pada', AppFormatters.formatDateTime(order.paidAt)),
+          _paymentRow('Metode', canPay ? order.paymentMethodLabel : '-'),
+          _paymentRow('Total', (order.isWeightLocked && order.totalPrice != null) ? AppFormatters.formatCurrency(order.totalPrice!) : '-'),
+          if (order.paidAt != null) _paymentRow('Dibayar Pada', AppFormatters.formatDateTime(order.paidAt)),
+          if (order.verifiedAt != null) _paymentRow('Diverifikasi Pada', AppFormatters.formatDateTime(order.verifiedAt)),
           const SizedBox(height: 8),
-          if (!isPaid && order.paymentMethod == null && order.isReadyForPickup) ...[
-            const Text(
-              'Pilih metode pembayaran:',
-              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          if (!canPay && !isVerified && !isPending) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: AppColors.surfaceVariant, borderRadius: BorderRadius.circular(10)),
+              child: const Text(
+                'Pembayaran dapat dilakukan setelah pesanan Siap Diambil.',
+                style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+              ),
             ),
+          ] else if (canChooseMethod) ...[
+            const Text('Pilih metode pembayaran:', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
             const SizedBox(height: 8),
             _paymentOptionTile(
               title: 'Bayar Tunai (Cash)',
               subtitle: 'Bayar langsung di kasir saat pengambilan.',
               icon: Icons.payments_rounded,
               selected: _selectedMethod == 'cash',
-              onTap: () => setState(() {
-                _selectedMethod = 'cash';
-                _selectedChannel = null;
-              }),
+              onTap: () => setState(() { _selectedMethod = 'cash'; _selectedChannel = null; }),
             ),
             const SizedBox(height: 8),
             _paymentOptionTile(
@@ -532,128 +569,118 @@ class _PaymentSectionState extends State<_PaymentSection> {
             if (_selectedMethod == 'transfer') ...[
               const SizedBox(height: 8),
               Container(
-                decoration: BoxDecoration(
-                  border: Border.all(color: AppColors.border),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Column(
-                  children: [
-                    for (var i = 0; i < _transferChannels.length; i++) ...[
-                      _channelTile(_transferChannels[i]),
-                      if (i < _transferChannels.length - 1)
-                        const Divider(height: 1, indent: 52),
-                    ],
+                decoration: BoxDecoration(border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(12)),
+                child: Column(children: [
+                  for (var i = 0; i < _transferChannels.length; i++) ...[
+                    _channelTile(_transferChannels[i]),
+                    if (i < _transferChannels.length - 1) const Divider(height: 1, indent: 52),
                   ],
-                ),
+                ]),
               ),
             ],
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
-                onPressed: _selectedMethod == 'transfer' && _selectedChannel == null
+                onPressed: (_selectedMethod == 'transfer' && _selectedChannel == null)
                     ? null
-                    : () => _setMethod(
-                          context,
-                          _selectedMethod,
-                          channel: _selectedMethod == 'transfer' ? _selectedChannel : null,
-                        ),
-                child: const Text('Konfirmasi Metode Pembayaran'),
+                    : () => _setMethod(context, _selectedMethod, channel: _selectedChannel),
+                child: const Text('Simpan Metode Pembayaran'),
               ),
             ),
-          ] else if (!isPaid && order.paymentMethod != null) ...[
-            const Text(
-              'Metode pembayaran sudah dipilih. Admin akan mengonfirmasi setelah uang diterima.',
-              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+          ] else if (canMarkPaid) ...[
+            Text(
+              order.isTransfer
+                  ? 'Silakan lakukan transfer sesuai saluran yang dipilih, lalu tekan tombol di bawah.'
+                  : 'Silakan lakukan pembayaran tunai di kasir, lalu tekan tombol di bawah.',
+              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
             ),
             if (order.isTransfer && order.paymentChannelLabel != null) ...[
-              const SizedBox(height: 6),
-              Text(
-                'Saluran: ${order.paymentChannelLabel} (gratis)',
-                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-              ),
+              const SizedBox(height: 4),
+              Text('Saluran: ${order.paymentChannelLabel} (gratis)', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.primary)),
             ],
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () => _markPaid(context),
+                icon: const Icon(Icons.check_circle_outline_rounded),
+                label: const Text('Saya Sudah Bayar'),
+              ),
+            ),
+          ] else if (isPending) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: const Color(0xFFEFF6FF), borderRadius: BorderRadius.circular(10)),
+              child: const Text(
+                'Pembayaran Anda sudah dilaporkan. Menunggu verifikasi admin. Pendapatan/nota lunas akan muncul setelah diverifikasi.',
+                style: TextStyle(fontSize: 12, color: Color(0xFF1D4ED8)),
+              ),
+            ),
+          ] else if (isVerified) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: AppColors.success.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(10)),
+              child: const Text('Pembayaran telah diverifikasi. Terima kasih!', style: TextStyle(fontSize: 12, color: AppColors.success)),
+            ),
           ],
         ],
       ),
     );
   }
 
-  Widget _paymentOptionTile({
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    return ListTile(
-      leading: CircleAvatar(
-        backgroundColor: selected ? AppColors.primary : AppColors.surfaceVariant,
-        child: Icon(icon, size: 20, color: selected ? Colors.white : AppColors.textMuted),
-      ),
-      title: Text(
-        title,
-        style: TextStyle(
-          fontSize: 14,
-          fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-          color: selected ? AppColors.primary : AppColors.textPrimary,
-        ),
-      ),
-      subtitle: Text(subtitle, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-      trailing: selected ? const Icon(Icons.check_circle_rounded, color: AppColors.primary) : null,
-      selected: selected,
+  Widget _paymentOptionTile({required String title, required String subtitle, required IconData icon, required bool selected, required VoidCallback onTap}) {
+    return InkWell(
       onTap: onTap,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(12))),
-      tileColor: selected ? AppColors.primary.withValues(alpha: 0.06) : null,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: selected ? AppColors.primary : AppColors.border, width: selected ? 1.5 : 1),
+          color: selected ? AppColors.primary.withValues(alpha: 0.06) : Colors.white,
+        ),
+        child: Row(children: [
+          Icon(icon, color: selected ? AppColors.primary : AppColors.textMuted),
+          const SizedBox(width: 10),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: selected ? AppColors.primary : AppColors.textPrimary)),
+            Text(subtitle, style: const TextStyle(fontSize: 11, color: AppColors.textMuted)),
+          ])),
+          Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off, color: selected ? AppColors.primary : AppColors.border),
+        ]),
+      ),
     );
   }
 
   Widget _channelTile((String code, String label, IconData icon) channel) {
     final (code, label, icon) = channel;
-    final isSelected = _selectedChannel == code;
-    return ListTile(
-      leading: CircleAvatar(
-        backgroundColor: isSelected ? AppColors.primary : Colors.white,
-        child: Icon(icon, size: 18, color: isSelected ? Colors.white : AppColors.textMuted),
-      ),
-      title: Text(
-        label,
-        style: TextStyle(
-          fontSize: 13,
-          fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-          color: isSelected ? AppColors.primary : AppColors.textPrimary,
-        ),
-      ),
-      trailing: isSelected ? const Icon(Icons.check_circle_rounded, color: AppColors.primary) : null,
+    final selected = _selectedChannel == code;
+    return InkWell(
       onTap: () => setState(() => _selectedChannel = code),
-      dense: true,
-      visualDensity: VisualDensity.compact,
-      shape: const RoundedRectangleBorder(),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 52, vertical: 6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(children: [
+          Icon(icon, size: 18, color: selected ? AppColors.primary : AppColors.textMuted),
+          const SizedBox(width: 10),
+          Expanded(child: Text(label, style: TextStyle(fontSize: 12, fontWeight: selected ? FontWeight.w600 : FontWeight.w400, color: selected ? AppColors.primary : AppColors.textPrimary))),
+          Text('Gratis', style: TextStyle(fontSize: 10, color: selected ? AppColors.success : AppColors.textMuted, fontWeight: FontWeight.w600)),
+          const SizedBox(width: 8),
+          Icon(selected ? Icons.radio_button_checked : Icons.radio_button_off, size: 18, color: selected ? AppColors.primary : AppColors.border),
+        ]),
+      ),
     );
   }
 
   Widget _paymentRow(String label, String value) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 110,
-            child: Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+        Flexible(child: Text(value, textAlign: TextAlign.right, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textPrimary))),
+      ]),
     );
   }
 }
-

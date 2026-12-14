@@ -1,4 +1,4 @@
-# Umbahno â€” Database
+# Umbahno — Database
 
 Folder ini berisi skema database MySQL untuk aplikasi Umbahno.
 
@@ -12,7 +12,7 @@ Folder ini berisi skema database MySQL untuk aplikasi Umbahno.
 
 ## Cara Impor
 
-### Opsi 1 â€” phpMyAdmin
+### Opsi 1 — phpMyAdmin
 
 1. Jalankan Apache dan MySQL dari XAMPP/Laragon.
 2. Buka `http://localhost/phpmyadmin`.
@@ -23,7 +23,7 @@ Folder ini berisi skema database MySQL untuk aplikasi Umbahno.
 
 > File sudah memuat `CREATE DATABASE IF NOT EXISTS Umbahno`, jadi tidak perlu membuat database manual.
 
-### Opsi 2 â€” MySQL CLI
+### Opsi 2 — MySQL CLI
 
 ```bash
 mysql -u root -p < Umbahno.sql
@@ -35,7 +35,7 @@ Atau di dalam shell MySQL:
 SOURCE C:/path/ke/Umbahno/database/Umbahno.sql;
 ```
 
-### Opsi 3 â€” Laravel Migration (disarankan untuk pengembangan)
+### Opsi 3 — Laravel Migration (disarankan untuk pengembangan)
 
 Skema yang sama tersedia sebagai migration di `api/database/migrations`. Gunakan:
 

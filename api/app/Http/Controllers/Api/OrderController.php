@@ -158,6 +158,17 @@ class OrderController extends Controller
     }
 
     /**
+     * Customer reports that payment has been made -> paid_pending (awaiting admin verification).
+     */
+    public function markPaid(Request $request, Order $order): JsonResponse
+    {
+        $this->authorizeOwnership($request, $order);
+        $this->orderService->markPaidByCustomer($order);
+        $order->refresh()->load(['service', 'details', 'statusHistories.changedBy', 'verifiedBy', 'weightLockedBy']);
+        return $this->success(new OrderResource($order), 'Pembayaran dilaporkan. Menunggu verifikasi admin.');
+    }
+
+    /**
      * Ensure the authenticated customer only accesses their own orders.
      */
     private function authorizeOwnership(Request $request, Order $order): void
