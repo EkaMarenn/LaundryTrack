@@ -130,7 +130,7 @@ Buka `http://127.0.0.1:8000`.
 | Admin | `admin@umbahno.com` | `ISI_PASSWORD_ADMIN` |
 | Pelanggan | `valen@gmail.com` | `ISI_PASSWORD_PELANGGAN` |
 
-Akun pelanggan lain: `dea`, `nadia`, `viola`, `pipit`, `mutiara`, `lika`, `shoffi`, `icha`, `anisa` (format `nama@gmail.com`).
+Akun pelanggan lain: `dea`, `nadia`, `viola`, `pipit`, `mutiara`, `lika`, `shoffi`, `icha`, `anisa`, `efrida` (format `nama@gmail.com`).
 
 ## Catatan
 - Data pesanan di database adalah data simulasi untuk keperluan demo.
