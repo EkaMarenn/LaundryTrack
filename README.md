@@ -127,8 +127,8 @@ Buka `http://127.0.0.1:8000`.
 
 | Peran | Email | Password |
 |---|---|---|
-| Admin | `admin@umbahno.com` | `ISI_PASSWORD_ADMIN` |
-| Pelanggan | `valen@gmail.com` | `ISI_PASSWORD_PELANGGAN` |
+| Admin | `admin@umbahno.com` | `admin123` |
+| Pelanggan | `efrida@gmail.com` | `efrida123` |
 
 Akun pelanggan lain: `dea`, `nadia`, `viola`, `pipit`, `mutiara`, `lika`, `shoffi`, `icha`, `anisa`, `efrida` (format `nama@gmail.com`).
 
