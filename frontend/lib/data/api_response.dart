@@ -42,16 +42,27 @@ class ApiResponse {
         return ApiException(message, statusCode: status, errors: errors);
       }
 
-      if (error.type == DioExceptionType.connectionTimeout ||
-          error.type == DioExceptionType.receiveTimeout) {
+      if (error.type == DioExceptionType.connectionTimeout) {
         return ApiException(
-          'Koneksi ke server terlalu lama. Periksa jaringan Anda.',
+          'Koneksi ke server terlalu lama. Pastikan server aktif lalu coba lagi.',
+          statusCode: status,
+        );
+      }
+      if (error.type == DioExceptionType.sendTimeout) {
+        return ApiException(
+          'Gagal mengirim data ke server (timeout). Periksa jaringan lalu coba lagi.',
+          statusCode: status,
+        );
+      }
+      if (error.type == DioExceptionType.receiveTimeout) {
+        return ApiException(
+          'Server terlalu lama merespons. Coba lagi beberapa saat.',
           statusCode: status,
         );
       }
       if (error.type == DioExceptionType.connectionError) {
         return ApiException(
-          'Tidak dapat terhubung ke server. Pastikan API berjalan dan alamat server benar.',
+          'Server tidak dapat dihubungi. Pastikan API berjalan dan alamat server benar, lalu coba lagi.',
           statusCode: status,
         );
       }
@@ -72,10 +83,9 @@ class ApiResponse {
       case 422:
         return 'Data yang dikirim tidak valid.';
       case 500:
-        return 'Terjadi kesalahan pada server.';
+        return 'Terjadi kesalahan pada server. Coba lagi.';
       default:
         return 'Terjadi kesalahan. Silakan coba lagi.';
     }
   }
 }
-

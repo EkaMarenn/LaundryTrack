@@ -44,6 +44,11 @@ class AuthController extends Controller
             return $this->error('Email atau password salah.', 401);
         }
 
+        // Transparently upgrade legacy bcrypt cost (e.g. 12 -> 10) on successful login.
+        if (Hash::needsRehash($user->password)) {
+            $user->forceFill(['password' => Hash::make($request->validated('password'))])->save();
+        }
+
         // Revoke previous tokens so one active device session is kept.
         $user->tokens()->delete();
         $token = $user->createToken('mobile')->plainTextToken;
@@ -90,4 +95,3 @@ class AuthController extends Controller
         return $this->success(null, 'Logout berhasil.');
     }
 }
-

@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Route;
 
 // Public routes
 Route::prefix('v1')->group(function () {
+    Route::get('/health', fn () => response()->json(['success'=>true,'status'=>'ok','time'=>now()->toIso8601String()]));
     Route::post('/register', [AuthController::class, 'register']);
     Route::post('/login', [AuthController::class, 'login']);
 

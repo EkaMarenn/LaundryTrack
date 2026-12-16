@@ -10,6 +10,8 @@ class AppConfig {
 
     // Android emulator cannot reach the host as 127.0.0.1; other platforms
     // (desktop/web) run the API on the same host.
+    // Untuk perangkat fisik: jalankan dengan
+    //   flutter run --dart-define=API_BASE_URL=http://IP_LAN_KOMPUTER:8000
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
       return 'http://127.0.0.1:8000';
     }
@@ -20,7 +22,6 @@ class AppConfig {
 
   // Kept consistent with backend
   static const String appName = 'Umbahno';
-  static const int orderRequestTimeoutSeconds = 30;
+  static const int connectTimeoutSeconds = 10;
+  static const int receiveTimeoutSeconds = 20;
 }
-
-
