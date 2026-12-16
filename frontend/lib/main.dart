@@ -63,12 +63,54 @@ class UmbahnoApp extends StatelessWidget {
 }
 
 /// Chooses the correct entry point based on the authentication state.
-class _RootGate extends StatelessWidget {
+class _RootGate extends StatefulWidget {
   const _RootGate();
+
+  @override
+  State<_RootGate> createState() => _RootGateState();
+}
+
+class _RootGateState extends State<_RootGate> {
+  int? _lastUserId;
+
+  void _syncSessionState(AuthProvider auth) {
+    final uid = auth.user?.id;
+    if (_lastUserId == uid) return;
+    final hadUser = _lastUserId != null;
+    _lastUserId = uid;
+
+    // Clear session-scoped data whenever the logged-in user changes or logs out.
+    // Silent reset avoids notify-during-build races; destination screens fetch fresh data.
+    final customerDash = context.read<CustomerDashboardProvider>();
+    final customerOrders = context.read<CustomerOrderProvider>();
+    final admin = context.read<AdminProvider>();
+    if (uid == null) {
+      // Logout: clear and notify after frame so stale data never flashes.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        customerDash.reset();
+        customerOrders.reset();
+        admin.reset();
+      });
+    } else {
+      // Login/register/session restore/user switch: clear stale state immediately (no notify).
+      customerDash.reset(notify: false);
+      customerOrders.reset(notify: false);
+      admin.reset(notify: false);
+      // If switching between two authenticated users while shells are mounted, force a refresh.
+      if (hadUser) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          customerDash.fetch(silent: true);
+        });
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    _syncSessionState(auth);
 
     switch (auth.state) {
       case AuthState.initial:

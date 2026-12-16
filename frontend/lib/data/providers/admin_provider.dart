@@ -327,6 +327,22 @@ class AdminProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void reset({bool notify = true}) {
+    _loading = false;
+    _error = null;
+    _stats = {};
+    _chartRevenueSeries = [];
+    _chartRevenueXTitle = '';
+    _yearOptions = [];
+    _recentOrders = [];
+    _orders = [];
+    _customers = [];
+    _customerDetail = null;
+    _selectedOrder = null;
+    _dashboardRevision = 0;
+    if (notify) notifyListeners();
+  }
+
   void _replaceOrder(Order updated) {
     final index = _orders.indexWhere((o) => o.id == updated.id);
     if (index != -1) _orders[index] = updated;

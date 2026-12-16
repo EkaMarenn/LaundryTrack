@@ -169,7 +169,7 @@ class CustomerOrderProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void reset() {
+  void reset({bool notify = true}) {
     _orders = [];
     _selectedOrder = null;
     _tracking = null;
@@ -180,6 +180,6 @@ class CustomerOrderProvider extends ChangeNotifier {
     _page = 1;
     _lastPage = 1;
     _statusFilter = null;
-    notifyListeners();
+    if (notify) notifyListeners();
   }
 }

@@ -48,13 +48,13 @@ class CustomerDashboardProvider extends ChangeNotifier {
     }
   }
 
-  void reset() {
+  void reset({bool notify = true}) {
     _stats = {};
     _activeOrders = [];
     _recentOrders = [];
     _error = null;
     _loading = false;
     _fetching = false;
-    notifyListeners();
+    if (notify) notifyListeners();
   }
 }
