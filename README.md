@@ -28,10 +28,12 @@ Aturan alur:
 
 | Layanan | Harga per kg | Estimasi |
 |---|---|---|
-| Cuci Kering | Rp8.000 | 24 jam |
-| Cuci Setrika | Rp12.000 | 36 jam |
-| Cuci Seluruh | Rp15.000 | 48 jam |
-| Selimut & Bed Cover | Rp20.000 | 48 jam |
+| Cuci Kering | Rp3.000 | 24 jam |
+| Cuci Setrika | Rp5.000 | 48 jam |
+| Setrika Saja | Rp4.000 | 48 jam |
+| Cuci Satuan | Rp5.000 | 48 jam |
+| Cuci Express | Rp10.000 | 12 jam |
+| Selimut & Bed Cover | Rp15.000 | 48 jam |
 
 ## Teknologi
 
