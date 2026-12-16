@@ -3,6 +3,7 @@ Umbahno
 Aplikasi manajemen dan pelacakan laundry berbasis web. Pelanggan dapat membuat pesanan dan memantau statusnya, sedangkan admin mengelola pesanan, layanan, pelanggan, pembayaran, dan melihat ringkasan pendapatan di dashboard.
 
 Fitur:
+
 **Pelanggan**
 - Registrasi dan login
 - Membuat pesanan berdasarkan layanan
