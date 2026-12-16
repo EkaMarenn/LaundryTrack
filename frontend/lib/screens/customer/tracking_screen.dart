@@ -23,9 +23,12 @@ class _TrackingScreenState extends State<TrackingScreen> {
   @override
   void initState() {
     super.initState();
+    // Dashboard is already fetched by HomeScreen on login/startup.
+    // Only fetch here as a fallback when data is missing and nothing is loading.
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       final dashboard = context.read<CustomerDashboardProvider>();
-      if (dashboard.activeOrders.isEmpty && !dashboard.loading) {
+      if (dashboard.activeOrders.isEmpty && dashboard.recentOrders.isEmpty && !dashboard.loading) {
         _load();
       }
     });
@@ -51,8 +54,10 @@ class _TrackingScreenState extends State<TrackingScreen> {
       );
     }
 
-    final selectedId = _selectedId ?? activeOrders.first.id;
-    final selectedOrder = activeOrders.firstWhere((o) => o.id == selectedId);
+    final selectedId = (_selectedId != null && activeOrders.any((o) => o.id == _selectedId))
+        ? _selectedId!
+        : activeOrders.first.id;
+    final selectedOrder = activeOrders.firstWhere((o) => o.id == selectedId, orElse: () => activeOrders.first);
 
     return Column(
       children: [
@@ -108,10 +113,13 @@ class _TrackingScreenState extends State<TrackingScreen> {
           ),
         ),
         Expanded(
-          child: OrderDetailScreen(orderId: selectedOrder.id, embedded: true),
+          child: OrderDetailScreen(
+            key: ValueKey(selectedOrder.id),
+            orderId: selectedOrder.id,
+            embedded: true,
+          ),
         ),
       ],
     );
   }
 }
-

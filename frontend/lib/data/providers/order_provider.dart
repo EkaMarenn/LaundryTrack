@@ -10,6 +10,7 @@ class CustomerOrderProvider extends ChangeNotifier {
   final OrderRepository _repository;
 
   bool _loading = false;
+  bool _loadingMore = false;
   String? _error;
   List<Order> _orders = [];
   Order? _selectedOrder;
@@ -20,6 +21,7 @@ class CustomerOrderProvider extends ChangeNotifier {
   String? _statusFilter;
 
   bool get loading => _loading;
+  bool get loadingMore => _loadingMore;
   String? get error => _error;
   List<Order> get orders => _orders;
   Order? get selectedOrder => _selectedOrder;
@@ -30,20 +32,43 @@ class CustomerOrderProvider extends ChangeNotifier {
   bool get hasMore => _page < _lastPage;
   String? get statusFilter => _statusFilter;
 
-  Future<void> fetchOrders({String? status}) async {
+  Future<void> fetchOrders({String? status, bool silent = false}) async {
     _statusFilter = status;
-    _loading = true;
-    _error = null;
-    notifyListeners();
+    if (!silent) {
+      _loading = true;
+      _error = null;
+      notifyListeners();
+    }
     try {
-      final page = await _repository.fetchMyOrders(status: status);
+      final page = await _repository.fetchMyOrders(status: status, page: 1, perPage: 20);
       _orders = page.items;
       _page = page.currentPage;
       _lastPage = page.lastPage;
+      _error = null;
     } catch (e) {
       _error = readableError(e);
     } finally {
       _loading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> loadMore() async {
+    if (_loading || _loadingMore || !hasMore) return;
+    _loadingMore = true;
+    notifyListeners();
+    try {
+      final next = _page + 1;
+      final page = await _repository.fetchMyOrders(status: _statusFilter, page: next, perPage: 20);
+      final existingIds = _orders.map((e) => e.id).toSet();
+      _orders = [..._orders, ...page.items.where((o) => !existingIds.contains(o.id))];
+      _page = page.currentPage;
+      _lastPage = page.lastPage;
+      _error = null;
+    } catch (e) {
+      _error = readableError(e);
+    } finally {
+      _loadingMore = false;
       notifyListeners();
     }
   }
@@ -151,10 +176,10 @@ class CustomerOrderProvider extends ChangeNotifier {
     _trackingById.clear();
     _error = null;
     _loading = false;
+    _loadingMore = false;
     _page = 1;
     _lastPage = 1;
     _statusFilter = null;
     notifyListeners();
   }
 }
-

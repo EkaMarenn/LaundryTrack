@@ -64,13 +64,6 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
               expandedHeight: 132,
               backgroundColor: AppColors.background,
               surfaceTintColor: AppColors.background,
-              actions: [
-                IconButton(
-                  tooltip: 'Segarkan',
-                  onPressed: _refresh,
-                  icon: const Icon(Icons.refresh_rounded, color: Colors.white),
-                ),
-              ],
               flexibleSpace: FlexibleSpaceBar(
                 background: Container(
                   decoration: const BoxDecoration(

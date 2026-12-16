@@ -9,9 +9,10 @@ class OrderRepository {
   Future<OrderPage> fetchMyOrders({
     String? status,
     String? search,
-    int perPage = 15,
+    int page = 1,
+    int perPage = 20,
   }) async {
-    final query = <String, dynamic>{};
+    final query = <String, dynamic>{'page': page};
     if (status != null && status.isNotEmpty) query['status'] = status;
     if (search != null && search.isNotEmpty) query['search'] = search;
     if (perPage > 0) query['per_page'] = perPage;

@@ -21,24 +21,36 @@ class CustomerOrdersScreen extends StatefulWidget {
 
 class _CustomerOrdersScreenState extends State<CustomerOrdersScreen> {
   String? _selectedStatus;
-  bool _initialized = false;
+  final ScrollController _scrollController = ScrollController();
 
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _load();
     });
   }
 
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    if (pos.pixels >= pos.maxScrollExtent - 300) {
+      context.read<CustomerOrderProvider>().loadMore();
+    }
+  }
+
   void _load() {
     final provider = context.read<CustomerOrderProvider>();
-    if (!_initialized) {
-      _initialized = true;
-      provider.fetchOrders(status: _selectedStatus);
-    } else {
-      provider.fetchOrders(status: _selectedStatus);
-    }
+
+    provider.fetchOrders(status: _selectedStatus);
   }
 
   void _openOrder(Order order) {
@@ -104,7 +116,7 @@ class _CustomerOrdersScreenState extends State<CustomerOrdersScreen> {
                 return GestureDetector(
                   onTap: () {
                     setState(() => _selectedStatus = filter.$1);
-                    _load();
+                    context.read<CustomerOrderProvider>().fetchOrders(status: filter.$1);
                   },
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 180),
@@ -136,6 +148,7 @@ class _CustomerOrdersScreenState extends State<CustomerOrdersScreen> {
       ),
     );
   }
+
   Widget _buildBody(CustomerOrderProvider provider) {
     if (provider.loading && provider.orders.isEmpty) {
       return const LoadingState(message: 'Memuat pesanan...');
@@ -162,17 +175,33 @@ class _CustomerOrdersScreenState extends State<CustomerOrdersScreen> {
         onAction: _selectedStatus != null
             ? () {
                 setState(() => _selectedStatus = null);
-                _load();
+                context.read<CustomerOrderProvider>().fetchOrders();
               }
             : null,
       );
     }
 
     return ListView.builder(
+      controller: _scrollController,
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-      itemCount: provider.orders.length,
+      itemCount: provider.orders.length + (provider.hasMore ? 1 : 0),
       itemBuilder: (context, index) {
+        if (index >= provider.orders.length) {
+          // load-more footer
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Center(
+              child: provider.loadingMore
+                  ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2))
+                  : OutlinedButton.icon(
+                      onPressed: () => context.read<CustomerOrderProvider>().loadMore(),
+                      icon: const Icon(Icons.expand_more_rounded),
+                      label: const Text('Muat lagi'),
+                    ),
+            ),
+          );
+        }
         final order = provider.orders[index];
         return OrderCard(
           order: order,
@@ -183,4 +212,3 @@ class _CustomerOrdersScreenState extends State<CustomerOrdersScreen> {
     );
   }
 }
-

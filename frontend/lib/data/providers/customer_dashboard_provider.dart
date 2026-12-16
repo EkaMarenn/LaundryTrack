@@ -10,6 +10,7 @@ class CustomerDashboardProvider extends ChangeNotifier {
   final OrderRepository _repository;
 
   bool _loading = false;
+  bool _fetching = false;
   String? _error;
   Map<String, dynamic> _stats = {};
   List<Order> _activeOrders = [];
@@ -24,6 +25,8 @@ class CustomerDashboardProvider extends ChangeNotifier {
   int stat(String key) => (_stats[key] as num?)?.toInt() ?? 0;
 
   Future<void> fetch({bool silent = false}) async {
+    if (_fetching) return;
+    _fetching = true;
     if (!silent) {
       _loading = true;
       _error = null;
@@ -40,6 +43,7 @@ class CustomerDashboardProvider extends ChangeNotifier {
       _error = readableError(e);
     } finally {
       _loading = false;
+      _fetching = false;
       notifyListeners();
     }
   }
@@ -50,7 +54,7 @@ class CustomerDashboardProvider extends ChangeNotifier {
     _recentOrders = [];
     _error = null;
     _loading = false;
+    _fetching = false;
     notifyListeners();
   }
 }
-

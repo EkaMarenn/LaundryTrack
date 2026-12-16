@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
@@ -65,33 +63,8 @@ class UmbahnoApp extends StatelessWidget {
 }
 
 /// Chooses the correct entry point based on the authentication state.
-class _RootGate extends StatefulWidget {
+class _RootGate extends StatelessWidget {
   const _RootGate();
-
-  @override
-  State<_RootGate> createState() => _RootGateState();
-}
-
-class _RootGateState extends State<_RootGate> {
-  Timer? _postLoginSplashTimer;
-  bool _holdingPostLoginSplash = false;
-
-  @override
-  void dispose() {
-    _postLoginSplashTimer?.cancel();
-    super.dispose();
-  }
-
-  void _schedulePostLoginSplashClear(AuthProvider auth) {
-    if (_holdingPostLoginSplash) return;
-    _holdingPostLoginSplash = true;
-    _postLoginSplashTimer?.cancel();
-    _postLoginSplashTimer = Timer(const Duration(milliseconds: 900), () {
-      if (!mounted) return;
-      auth.clearJustLoggedIn();
-      setState(() => _holdingPostLoginSplash = false);
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -101,19 +74,9 @@ class _RootGateState extends State<_RootGate> {
       case AuthState.initial:
         return const _SplashScreen();
       case AuthState.authenticated:
-        if (auth.justLoggedIn || _holdingPostLoginSplash) {
-          if (auth.justLoggedIn && !_holdingPostLoginSplash) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) _schedulePostLoginSplashClear(auth);
-            });
-          }
-          return const _SplashScreen();
-        }
         return auth.isAdmin ? const AdminShell() : const CustomerShell();
       case AuthState.guest:
       case AuthState.loading:
-        _postLoginSplashTimer?.cancel();
-        _holdingPostLoginSplash = false;
         return const LoginScreen();
     }
   }
@@ -169,5 +132,3 @@ class _SplashScreen extends StatelessWidget {
     );
   }
 }
-
-

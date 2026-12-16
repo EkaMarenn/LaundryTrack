@@ -7,10 +7,16 @@ use App\Models\OrderDetail;
 use App\Models\OrderStatusHistory;
 use App\Models\Service;
 use App\Models\User;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class OrderService
 {
+    private function bustCustomerDashboardCache(int $userId): void
+    {
+        Cache::forget("cust_dash:{$userId}");
+    }
+
     /**
      * Create a new order for a customer (or via admin on behalf of a customer).
      */

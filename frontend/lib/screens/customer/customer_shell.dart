@@ -18,10 +18,40 @@ class CustomerShell extends StatefulWidget {
 
 class _CustomerShellState extends State<CustomerShell> {
   int _selectedIndex = 0;
+  // Lazy-build tabs: only build a tab after it is first opened, then keep it alive.
+  late final List<Widget> _tabs = <Widget>[
+    const CustomerHomeScreen(),
+    const SizedBox.shrink(),
+    const SizedBox.shrink(),
+    const SizedBox.shrink(),
+  ];
+  late final List<bool> _built = <bool>[true, false, false, false];
+
+  Widget _buildTab(int index) {
+    if (_built[index]) return _tabs[index];
+    _built[index] = true;
+    switch (index) {
+      case 1:
+        _tabs[index] = const CustomerOrdersScreen(showBack: false);
+        break;
+      case 2:
+        _tabs[index] = const TrackingScreen();
+        break;
+      case 3:
+        _tabs[index] = const ProfileScreen();
+        break;
+      default:
+        _tabs[index] = const CustomerHomeScreen();
+    }
+    return _tabs[index];
+  }
 
   void _onItemTapped(int index) {
     if (index == _selectedIndex) return;
-    setState(() => _selectedIndex = index);
+    setState(() {
+      _buildTab(index);
+      _selectedIndex = index;
+    });
   }
 
   @override
@@ -35,16 +65,14 @@ class _CustomerShellState extends State<CustomerShell> {
       );
     }
 
+    // Ensure selected tab is built (home is built by default).
+    _buildTab(_selectedIndex);
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: IndexedStack(
         index: _selectedIndex,
-        children: const [
-          CustomerHomeScreen(),
-          CustomerOrdersScreen(showBack: false),
-          TrackingScreen(),
-          ProfileScreen(),
-        ],
+        children: _tabs,
       ),
       bottomNavigationBar: BottomNavigationBar(
         currentIndex: _selectedIndex,
@@ -82,4 +110,3 @@ class _CustomerShellState extends State<CustomerShell> {
     );
   }
 }
-

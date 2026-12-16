@@ -12,6 +12,7 @@ use App\Services\OrderService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class OrderController extends Controller
 {
@@ -29,8 +30,15 @@ class OrderController extends Controller
         $user = $request->user();
 
         $query = Order::where('user_id', $user->id)
-            ->with(['service'])
-            ->orderByDesc('created_at');
+            ->select([
+                'id','order_number','user_id','service_id','status','confirmed_at','confirmed_by',
+                'weight_kg','weight_locked_at','weight_locked_by','notes','total_price',
+                'payment_method','payment_channel','payment_status','paid_at','verified_at','verified_by',
+                'estimated_completion_at','created_at','updated_at'
+            ])
+            ->with(['service:id,name,price_per_kg,duration_hours,description'])
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
 
         if ($request->filled('status')) {
             $status = $request->query('status');
@@ -45,11 +53,11 @@ class OrderController extends Controller
             });
         }
 
-        $perPage = min((int) $request->query('per_page', 15), 50);
+        $perPage = min(max((int) $request->query('per_page', 20), 1), 50);
         $orders = $query->paginate($perPage);
 
         return $this->success([
-            'items' => $orders->getCollection()->map(fn (Order $order) => new OrderResource($order)),
+            'items' => OrderResource::collection($orders->getCollection())->resolve(),
             'meta' => [
                 'current_page' => $orders->currentPage(),
                 'last_page' => $orders->lastPage(),
@@ -68,6 +76,7 @@ class OrderController extends Controller
             $request->validated(),
             $request->user(),
         );
+        Cache::forget("cust_dash:{$request->user()->id}");
 
         return $this->success(new OrderResource($order), 'Pesanan berhasil dibuat.', 201);
     }
@@ -79,7 +88,7 @@ class OrderController extends Controller
     {
         $this->authorizeOwnership($request, $order);
 
-        $order->load(['service', 'details', 'statusHistories.changedBy']);
+        $order->load(['service', 'details', 'statusHistories.changedBy', 'confirmedBy:id,name', 'weightLockedBy:id,name', 'verifiedBy:id,name']);
 
         return $this->success(new OrderResource($order));
     }
@@ -91,7 +100,7 @@ class OrderController extends Controller
     {
         $this->authorizeOwnership($request, $order);
 
-        $order->load(['service', 'details', 'statusHistories.changedBy']);
+        $order->load(['service', 'details', 'statusHistories.changedBy', 'confirmedBy:id,name', 'weightLockedBy:id,name', 'verifiedBy:id,name']);
 
         $histories = $order->statusHistories->sortBy('created_at');
 
@@ -129,10 +138,13 @@ class OrderController extends Controller
             ->groupBy('status')
             ->pluck('total', 'status');
 
+        $total = (int) $counts->sum();
+        $completed = (int) ($counts['completed'] ?? 0);
+
         return $this->success([
-            'total' => (int) $counts->sum(),
-            'active' => (int) $counts->reject(fn ($v, $k) => $k === 'completed')->sum(),
-            'completed' => (int) ($counts['completed'] ?? 0),
+            'total' => $total,
+            'active' => $total - $completed,
+            'completed' => $completed,
             'by_status' => collect(Order::STATUSES)->mapWithKeys(
                 fn (string $status) => [$status => (int) ($counts[$status] ?? 0)]
             ),
@@ -152,7 +164,8 @@ class OrderController extends Controller
             $request->validated('payment_channel')
         );
 
-        $order->refresh()->load(['service', 'details', 'statusHistories.changedBy']);
+        $order->refresh()->load(['service', 'details', 'statusHistories.changedBy', 'confirmedBy:id,name', 'weightLockedBy:id,name', 'verifiedBy:id,name']);
+        Cache::forget("cust_dash:{$request->user()->id}");
 
         return $this->success(new OrderResource($order), 'Metode pembayaran berhasil disimpan.');
     }
@@ -164,7 +177,8 @@ class OrderController extends Controller
     {
         $this->authorizeOwnership($request, $order);
         $this->orderService->markPaidByCustomer($order);
-        $order->refresh()->load(['service', 'details', 'statusHistories.changedBy', 'verifiedBy', 'weightLockedBy']);
+        $order->refresh()->load(['service', 'details', 'statusHistories.changedBy', 'verifiedBy:id,name', 'weightLockedBy:id,name', 'confirmedBy:id,name']);
+        Cache::forget("cust_dash:{$request->user()->id}");
         return $this->success(new OrderResource($order), 'Pembayaran dilaporkan. Menunggu verifikasi admin.');
     }
 

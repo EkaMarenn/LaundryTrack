@@ -16,6 +16,24 @@ class OrderResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $confirmedBy = null;
+        if ($this->confirmed_by) {
+            $name = $this->relationLoaded('confirmedBy') ? $this->confirmedBy?->name : null;
+            $confirmedBy = ['id' => $this->confirmed_by, 'name' => $name];
+        }
+
+        $weightLockedBy = null;
+        if ($this->weight_locked_by) {
+            $name = $this->relationLoaded('weightLockedBy') ? $this->weightLockedBy?->name : null;
+            $weightLockedBy = ['id' => $this->weight_locked_by, 'name' => $name];
+        }
+
+        $verifiedBy = null;
+        if ($this->verified_by) {
+            $name = $this->relationLoaded('verifiedBy') ? $this->verifiedBy?->name : null;
+            $verifiedBy = ['id' => $this->verified_by, 'name' => $name];
+        }
+
         return [
             'id' => $this->id,
             'order_number' => $this->order_number,
@@ -23,10 +41,10 @@ class OrderResource extends JsonResource
             'status_label' => Order::STATUS_LABELS[$this->status] ?? $this->status,
             'current_step' => $this->statusIndex() + 1,
             'confirmed_at' => $this->confirmed_at?->toIso8601String(),
-            'confirmed_by' => $this->confirmed_by ? ['id'=>$this->confirmed_by,'name'=>$this->confirmedBy?->name] : null,
+            'confirmed_by' => $confirmedBy,
             'weight_kg' => (float) $this->weight_kg,
             'weight_locked_at' => $this->weight_locked_at?->toIso8601String(),
-            'weight_locked_by' => $this->weight_locked_by ? ['id'=>$this->weight_locked_by,'name'=>$this->weightLockedBy?->name] : null,
+            'weight_locked_by' => $weightLockedBy,
             'notes' => $this->notes,
             'total_price' => $this->total_price !== null ? (float) $this->total_price : null,
             'payment_method' => $this->payment_method,
@@ -34,7 +52,7 @@ class OrderResource extends JsonResource
             'payment_status' => $this->payment_status ?? 'unpaid',
             'paid_at' => $this->paid_at?->toIso8601String(),
             'verified_at' => $this->verified_at?->toIso8601String(),
-            'verified_by' => $this->verified_by ? ['id'=>$this->verified_by,'name'=>$this->verifiedBy?->name] : null,
+            'verified_by' => $verifiedBy,
             'estimated_completion_at' => $this->estimated_completion_at?->toIso8601String(),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
