@@ -64,7 +64,7 @@ Relasi utama: `orders` → `users` dan `services`; `order_details` dan `order_st
 ### 1. Clone repository
 
 ```bash
-git clone <URL-REPOSITORY-KAMU>
+git clone https://github.com/EkaMarenn/LaundryTrack.git
 cd LaundryTrack
 ```
 
